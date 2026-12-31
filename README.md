@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Maximum retained weight and a heaviest-copy exchange theorem | Can we optimize after keeping just one heaviest copy per location? |
+| Geometry | One maximum-weight representative per rational location preserves optimal value | How sensitive is the optimum to reward perturbations? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -723,9 +723,15 @@ The input to `prizeRepair` pairs each rational center with a natural number rewa
 
 The optimal value is invariant under reordering the input. If a selected record had a more valuable equivalent copy, moving the replacement to the front would preserve feasibility and improve the total. The exchange theorem `prize_heaviest` rules this out. It does not force any particular location to be selected. A disk worth five at the center can displace all four corners worth one each. At a single location, retaining the first record without checking rewards can lose seven units when the two weights are 2 and 9.
 
+### Reducing the weighted input
+
+The relation `RewardCover xs ys` requires each record of xs to have an equivalent location in ys with at least as much reward. Feasible selections cannot repeat a location. Consequently the selected representatives can be put in input order without reusing any record. The theorem `reward_monotone` proves that this replacement cannot decrease the optimum.
+
+The function `topRecords` keeps a maximum-weight representative of each location, retaining the earlier record on ties. The reduced list covers the original and is itself a sublist. The two inequalities yield `top_optimum`. The theorem `top_repair_original` certifies that the reduced solver returns a feasible sublist of the original input attaining its optimal reward. The guarantee concerns the score and feasibility. It does not assert equality of all tie-breaking decisions.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,884 nonblank lines and 1,239 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,009 nonblank lines and 1,250 theorem declarations including private lemmas.
 
 ```sh
 lake build
