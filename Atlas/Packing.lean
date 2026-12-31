@@ -4041,7 +4041,7 @@ theorem overlap_none_iff (p : FractionCenter) (qs : List FractionCenter) :
   | cons q qs ih =>
     rw [firstOverlap,List.forall_mem_cons]
     unfold fractionSep separated at *
-    split <;> simp_all
+    split <;> simp_all <;> omega
 
 theorem overlap_witness {p q : FractionCenter} {qs : List FractionCenter}
     (hit : firstOverlap p qs = some q) : q ∈ qs ∧ ¬fractionSep p q := by
@@ -4100,7 +4100,7 @@ theorem local_witness {ps xs : List FractionCenter} (hit : localConflict ps = so
         obtain ⟨mem,bad⟩ := overlap_witness e
         refine ⟨.cons₂ p (List.singleton_sublist.mpr mem),by simp,?_⟩
         intro ok
-        exact bad ((valid_cons_fraction _ _).mp ok).2.1 q (by simp)
+        exact bad (((valid_cons_fraction _ _).mp ok).2.1 q (by simp))
     · rename_i out
       obtain rfl := Option.some.inj hit
       exact ⟨.cons₂ p (List.nil_sublist _),by simp,
@@ -4141,5 +4141,73 @@ theorem prefix_sharp :
   have h := fraction_upper ok
   have len : ps.length = 5 := rfl
   omega
+
+def shrinkConflict : List FractionCenter → List FractionCenter
+  | [p,q] =>
+    if inside (4*p.den) p.den p.num then
+      if inside (4*q.den) q.den q.num then [p,q] else [q]
+    else [p]
+  | xs => xs
+
+def MinimalConflict (xs ps : List FractionCenter) : Prop :=
+  SmallConflict xs ps ∧ ∀ ys : List FractionCenter, ys.Sublist xs →
+    ys.length < xs.length → fractionValid ys
+
+theorem single_minimal {p : FractionCenter} {ps : List FractionCenter}
+    (mem : p ∈ ps) (out : ¬ inside (4*p.den) p.den p.num = true) :
+    MinimalConflict [p] ps := by
+  refine ⟨⟨List.singleton_sublist.mpr mem,by simp,
+    fun h => out ((valid_cons_fraction _ _).mp h).1⟩,?_⟩
+  intro ys _ short
+  cases ys with
+  | nil => simp [fractionValid]
+  | cons => simp at short
+
+theorem shrink_minimal {xs ps : List FractionCenter} (h : SmallConflict xs ps) :
+    MinimalConflict (shrinkConflict xs) ps := by
+  obtain ⟨sub,sz,bad⟩ := h
+  match xs with
+  | [] => exact False.elim (bad (by simp [fractionValid]))
+  | [p] =>
+    rw [shrinkConflict]
+    apply single_minimal (List.singleton_sublist.mp sub)
+    intro ok
+    exact bad (by simp [fractionValid,ok])
+  | [p,q] =>
+    rw [shrinkConflict]
+    split
+    · rename_i hp
+      split
+      · rename_i hq
+        refine ⟨⟨sub,sz,bad⟩,?_⟩
+        intro ys sy lt
+        cases ys with
+        | nil => simp [fractionValid]
+        | cons a rest =>
+          have mem : a ∈ [p,q] := sy.subset (by simp)
+          cases rest with
+          | nil =>
+            simp at mem
+            rcases mem with rfl | rfl <;> simp [fractionValid,hp,hq]
+          | cons => simp at lt
+      · exact single_minimal (sub.subset (by simp)) (by assumption)
+    · exact single_minimal (sub.subset (by simp)) (by assumption)
+  | _::_::_::_ => simp at sz
+
+def minimalDiagnosis (ps : List FractionCenter) := (diagnose ps).map shrinkConflict
+
+theorem minimal_diagnosis {ps xs : List FractionCenter}
+    (hit : minimalDiagnosis ps = some xs) : MinimalConflict xs ps := by
+  unfold minimalDiagnosis at hit
+  cases e : diagnose ps with
+  | none => simp [e] at hit
+  | some ys =>
+    rw [e] at hit
+    obtain rfl := Option.some.inj hit
+    exact shrink_minimal (diagnose_sound e)
+
+theorem minimal_clear (ps : List FractionCenter) :
+    minimalDiagnosis ps = none ↔ fractionValid ps := by
+  rw [minimalDiagnosis,Option.map_eq_none_iff,diagnose,local_clear,five_prefix_iff]
 
 end Packing
