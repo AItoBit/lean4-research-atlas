@@ -8342,12 +8342,12 @@ theorem same_size_load (gs hs : CenterRows) (e : rowSizes gs = rowSizes hs) :
       obtain ⟨len,load⟩ := ih hs t
       simp only [List.flatten_cons,List.length_append,rowLoad,h,len,load,and_self]
 
-def rowOrders : Nat → CenterRows → List CenterRows
+def rowOrders {α : Type} [DecidableEq α] : Nat → List α → List (List α)
   | 0, _ => [[]]
   | k+1, gs => gs.flatMap fun r =>
-      (rowOrders k (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r)).map (List.cons r)
+      (rowOrders k (gs.erase r)).map (List.cons r)
 
-theorem rowOrders_exact (k : Nat) (gs hs : CenterRows) (len : gs.length = k) :
+theorem rowOrders_exact {α : Type} [DecidableEq α] (k : Nat) (gs hs : List α) (len : gs.length = k) :
     hs ∈ rowOrders k gs ↔ hs.Perm gs := by
   induction k generalizing gs hs with
   | zero =>
@@ -8366,7 +8366,7 @@ theorem rowOrders_exact (k : Nat) (gs hs : CenterRows) (len : gs.length = k) :
     constructor
     · rintro ⟨r,hr,h⟩
       obtain ⟨ts,ht,rfl⟩ := List.mem_map.mp h
-      have small : (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r).length = k := by
+      have small : (gs.erase r).length = k := by
         exact Nat.succ.inj ((List.perm_cons_erase hr).length_eq.symm.trans len)
       exact (((ih _ _ small).mp ht).cons r).trans (List.perm_cons_erase hr).symm
     · intro h
@@ -8374,7 +8374,7 @@ theorem rowOrders_exact (k : Nat) (gs hs : CenterRows) (len : gs.length = k) :
       | nil => have := h.length_eq; simp [len] at this
       | cons r ts =>
         have hr : r ∈ gs := h.mem_iff.mp (by simp)
-        have small : (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r).length = k := by
+        have small : (gs.erase r).length = k := by
           exact Nat.succ.inj ((List.perm_cons_erase hr).length_eq.symm.trans len)
         have tail := List.Perm.cons_inv (h.trans (List.perm_cons_erase hr))
         exact ⟨r,hr,List.mem_map.mpr ⟨ts,(ih _ _ small).mpr tail,rfl⟩⟩
@@ -8567,7 +8567,7 @@ theorem distinct_branches {α : Type} (xs : List α) (f : α → List (List α))
       obtain ⟨s,_,rfl⟩ := List.mem_map.mp mem
       exact fresh ((List.cons.inj eq).1.symm ▸ hy)
 
-theorem rowOrders_unique (k : Nat) (gs : CenterRows) (nd : gs.Nodup) :
+theorem rowOrders_unique {α : Type} [DecidableEq α] (k : Nat) (gs : List α) (nd : gs.Nodup) :
     (rowOrders k gs).Nodup := by
   induction k generalizing gs with
   | zero => simp [rowOrders]
@@ -8590,7 +8590,7 @@ theorem constant_mass {α : Type} (xs : List α) (v : Nat) :
     change v + totalWeight xs (fun _ => v) = _
     rw [ih,List.length_cons,Nat.succ_mul,Nat.add_comm]
 
-theorem rowOrders_count (k : Nat) (gs : CenterRows) (len : gs.length = k) :
+theorem rowOrders_count {α : Type} [DecidableEq α] (k : Nat) (gs : List α) (len : gs.length = k) :
     (rowOrders k gs).length = orderFactorial k := by
   induction k generalizing gs with
   | zero => rfl
@@ -8891,5 +8891,103 @@ theorem ticket_strict (n d : Nat) (pos : 0 < n) (gap : 0 < d) :
   exact Nat.lt_add_of_pos_right (Nat.mul_pos gap gap)
 
 theorem ticket_example : ticketMass 3 1 = 14 ∧ twoTests 3 1 + twoTests 1 3 = 8 := by decide
+
+theorem scale_total {α : Type} (xs : List α) (w : α → Nat) (k : Nat) :
+    totalWeight xs (fun x => k * w x) = k * totalWeight xs w := by
+  induction xs with
+  | nil => simp [totalWeight]
+  | cons a xs ih =>
+    change k * w a + totalWeight xs (fun x => k * w x) = k * (w a + totalWeight xs w)
+    rw [ih,Nat.mul_add]
+
+theorem first_order_mass {α : Type} [DecidableEq α] (xs : List α) (k : Nat)
+    (len : xs.length = k+1) (f : List α → Nat) (w : α → Nat)
+    (first : ∀ a ts, (a::ts).Perm xs → f (a::ts) = w a) :
+    totalWeight (rowOrders (k+1) xs) f = orderFactorial k * totalWeight xs w := by
+  rw [rowOrders,weight_flat,← scale_total]
+  apply weight_congr
+  intro a ha
+  have small : (xs.erase a).length = k := by rw [List.length_erase_of_mem ha,len]; omega
+  rw [weight_map,← rowOrders_count k (xs.erase a) small,← constant_mass]
+  apply weight_congr
+  intro ts ht
+  exact first a ts ((((rowOrders_exact _ _ _ small).mp ht).cons a).trans
+    (List.perm_cons_erase ha).symm)
+
+abbrev Ticket := Nat × PrizeDisk
+
+def labelFrom : Nat → List PrizeDisk → List Ticket
+  | _, [] => []
+  | i, a::xs => (i,a)::labelFrom (i+1) xs
+
+theorem label_values (i : Nat) (xs : List PrizeDisk) :
+    (labelFrom i xs).map Prod.snd = xs := by
+  induction xs generalizing i with
+  | nil => rfl
+  | cons a xs ih => simp [labelFrom,ih]
+
+theorem label_length (i : Nat) (xs : List PrizeDisk) :
+    (labelFrom i xs).length = xs.length := by
+  simpa using congrArg List.length (label_values i xs)
+
+theorem label_lower (i : Nat) (xs : List PrizeDisk) (t : Ticket) (h : t ∈ labelFrom i xs) :
+    i ≤ t.1 := by
+  induction xs generalizing i with
+  | nil => simp [labelFrom] at h
+  | cons a xs ih =>
+    rw [labelFrom,List.mem_cons] at h
+    rcases h with rfl | m
+    · exact Nat.le_refl _
+    · exact Nat.le_trans (Nat.le_succ _) (ih _ m)
+
+theorem labels_distinct (i : Nat) (xs : List PrizeDisk) : (labelFrom i xs).Nodup := by
+  induction xs generalizing i with
+  | nil => simp [labelFrom]
+  | cons a xs ih =>
+    rw [labelFrom,List.nodup_cons]
+    exact ⟨fun h => Nat.not_succ_le_self i (label_lower (i+1) xs (i,a) h),ih _⟩
+
+def ticketOrders (xs : List PrizeDisk) := rowOrders xs.length (labelFrom 0 xs)
+
+theorem ticket_orders_exact (xs : List PrizeDisk) (ts : List Ticket) :
+    ts ∈ ticketOrders xs ↔ ts.Perm (labelFrom 0 xs) :=
+  rowOrders_exact _ _ _ (label_length _ _)
+
+theorem ticket_orders_unique (xs : List PrizeDisk) : (ticketOrders xs).Nodup :=
+  rowOrders_unique _ _ (labels_distinct _ _)
+
+theorem ticket_orders_count (xs : List PrizeDisk) :
+    (ticketOrders xs).length = orderFactorial xs.length :=
+  rowOrders_count _ _ (label_length _ _)
+
+def scanTickets (ts : List Ticket) := (partitionCenters (ts.map Prod.snd).reverse).2
+
+theorem shuffle_mass (a b : List PrizeDisk) (ok : CenterGroups [a,b])
+    (full : FilledRows [a,b]) :
+    totalWeight (ticketOrders (a ++ b)) scanTickets =
+      orderFactorial ((a ++ b).length - 1) * ticketMass a.length b.length := by
+  have pos : 0 < (a ++ b).length := by
+    have ne := full a (by simp)
+    cases a with
+    | nil => exact False.elim (ne rfl)
+    | cons x xs => simp
+  let k := (a ++ b).length - 1
+  have len : (a ++ b).length = k+1 := by unfold k; omega
+  have eq : ticketOrders (a ++ b) = rowOrders (k+1) (labelFrom 0 (a ++ b)) :=
+    congrArg (fun n => rowOrders n (labelFrom 0 (a ++ b))) len
+  rw [eq,first_order_mass _ k ((label_length _ _).trans len) scanTickets
+    (fun t => firstTicket a b t.2)]
+  · rw [← weight_map _ Prod.snd (firstTicket a b),label_values,ticket_mass a b ok]
+  · intro t ts p
+    have perm := (List.reverse_perm ((t::ts).map Prod.snd)).trans (p.map Prod.snd)
+    rw [label_values,List.map_cons,List.reverse_cons] at perm
+    simp only [scanTickets,List.map_cons,List.reverse_cons]
+    exact ticket_correct a b ok full _ _ perm
+
+theorem shuffle_example :
+    let a : PrizeDisk := (⟨(1,1),1,by decide⟩,1)
+    let b : PrizeDisk := (⟨(3,3),1,by decide⟩,1)
+    let orders := ticketOrders [a,a,a,b]
+    orders.length = 24 ∧ totalWeight orders scanTickets = 84 := by decide
 
 end Packing
