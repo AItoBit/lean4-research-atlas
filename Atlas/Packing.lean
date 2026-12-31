@@ -5965,4 +5965,113 @@ theorem central_pruning :
     compatibleLeaves xs = 17 ∧ (shortLists 4 xs).length = 31 ∧
     prunedTable xs = [(4,4),(3,3),(2,2),(1,10),(0,0)] := by decide
 
+abbrev PrizeTally := Nat × Nat
+
+def addScore (v : Nat) (s : PrizeTally) : PrizeTally :=
+  if s.1 < v then (v,1) else if v = s.1 then (v,s.2+1) else s
+
+def winningRows (rows : List (List PrizeDisk)) :=
+  rows.filter (fun ys => decide (prize ys = prize (richest rows)))
+
+def winnerTally (rows : List (List PrizeDisk)) : PrizeTally :=
+  (prize (richest rows),(winningRows rows).length)
+
+theorem no_above_best (rows : List (List PrizeDisk)) (v : Nat)
+    (gt : prize (richest rows) < v) :
+    rows.filter (fun ys => decide (prize ys = v)) = [] := by
+  apply List.filter_eq_nil_iff.mpr
+  intro ys mem
+  have h := (richest_spec rows).2 ys mem
+  simp [show prize ys ≠ v by omega]
+
+theorem tally_cons (ys : List PrizeDisk) (rows : List (List PrizeDisk)) :
+    winnerTally (ys::rows) = addScore (prize ys) (winnerTally rows) := by
+  by_cases gt : prize (richest rows) < prize ys
+  · have empty := no_above_best rows (prize ys) gt
+    simp [winnerTally,winningRows,richest_cons_prize,Nat.max_eq_left (Nat.le_of_lt gt),
+      addScore,gt,List.filter,empty]
+  · have le := Nat.le_of_not_gt gt
+    by_cases eq : prize ys = prize (richest rows)
+    · simp [winnerTally,winningRows,richest_cons_prize,addScore,eq,List.filter]
+    · simp [winnerTally,winningRows,richest_cons_prize,Nat.max_eq_right le,
+        addScore,gt,eq,List.filter]
+
+def sizeTally (rows : List (List PrizeDisk)) (k : Nat) :=
+  winnerTally (rows.filter (fun ys => decide (ys.length = k)))
+
+theorem size_tally_cons (ys : List PrizeDisk) (rows : List (List PrizeDisk)) (k : Nat) :
+    sizeTally (ys::rows) k =
+      if ys.length = k then addScore (prize ys) (sizeTally rows k) else sizeTally rows k := by
+  by_cases eq : ys.length = k <;> simp [sizeTally,List.filter,eq,tally_cons]
+
+abbrev TallyTable := List (Nat × PrizeTally)
+
+def tallyStep (ys : List PrizeDisk) (t : TallyTable) : TallyTable :=
+  t.map fun row => (row.1,if ys.length = row.1 then addScore (prize ys) row.2 else row.2)
+
+def tallyRows (rows : List (List PrizeDisk)) : TallyTable :=
+  (List.range 5).map fun k => (k,sizeTally rows k)
+
+theorem tally_fold (rows : List (List PrizeDisk)) :
+    rows.foldr tallyStep (tallyRows []) = tallyRows rows := by
+  induction rows with
+  | nil => rfl
+  | cons ys rows ih =>
+    rw [List.foldr_cons,ih]
+    simp only [tallyStep,tallyRows,List.map_map,Function.comp_def,size_tally_cons]
+
+def countWinners (xs : List PrizeDisk) :=
+  foldCompatible tallyStep 4 xs [] (tallyRows [])
+
+theorem count_exact (xs : List PrizeDisk) :
+    countWinners xs = tallyRows (prizeChoices xs) := by
+  rw [countWinners,compatible_choices,tally_fold]
+
+theorem count_member {xs : List PrizeDisk} {k w n : Nat} :
+    (k,w,n) ∈ countWinners xs ↔ k < 5 ∧ w = levelReward (prizeChoices xs) k ∧
+      n = (winningRows ((prizeChoices xs).filter (fun ys => decide (ys.length = k)))).length := by
+  rw [count_exact,tallyRows,List.mem_map]
+  constructor
+  · rintro ⟨i,hi,eq⟩
+    have e : i = k := congrArg Prod.fst eq
+    subst i
+    exact ⟨List.mem_range.mp hi,(congrArg (fun r : Nat × PrizeTally => r.2.1) eq).symm,
+      (congrArg (fun r : Nat × PrizeTally => r.2.2) eq).symm⟩
+  · rintro ⟨lt,rfl,rfl⟩
+    exact ⟨k,List.mem_range.mpr lt,rfl⟩
+
+theorem count_positive_iff {xs : List PrizeDisk} {k w n : Nat}
+    (mem : (k,w,n) ∈ countWinners xs) : 0 < n ↔ k ≤ maxCount xs := by
+  obtain ⟨_,_,eq⟩ := count_member.mp mem
+  rw [eq,List.length_pos_iff,List.ne_nil_iff_exists_mem]
+  constructor
+  · rintro ⟨ys,hy⟩
+    obtain ⟨choice,len⟩ := List.mem_filter.mp (List.mem_filter.mp hy).1
+    rw [← of_decide_eq_true len]
+    exact longest_bound choice
+  · intro le
+    obtain ⟨ys,hy,sz,val⟩ := level_witness xs k le
+    exact ⟨ys,List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨hy,decide_eq_true sz⟩,
+      decide_eq_true val⟩⟩
+
+theorem count_projection (xs : List PrizeDisk) :
+    (((countWinners xs).take (maxCount xs + 1)).map
+      (fun r => (r.1,r.2.1))).reverse = rewardTable xs := by
+  have cap := (table_size xs).2
+  rw [(table_size xs).1] at cap
+  rw [count_exact,tallyRows,← List.map_take,take_initial_range cap,List.map_map]
+  unfold rewardTable
+  simp only [List.map_reverse,Function.comp_def]
+  rfl
+
+theorem count_corner_ties :
+    countWinners (uniformCorners 0) =
+      [(0,0,1),(1,0,4),(2,0,6),(3,0,4),(4,0,1)] := by decide
+
+theorem count_equal_copies :
+    let a : FractionCenter := ⟨(2,2),2,by decide⟩
+    let b : FractionCenter := ⟨(5,5),5,by decide⟩
+    countWinners [(a,7),(b,7),(a,5)] =
+      [(0,0,1),(1,7,2),(2,0,0),(3,0,0),(4,0,0)] := by decide
+
 end Packing
