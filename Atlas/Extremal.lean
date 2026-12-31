@@ -2149,4 +2149,180 @@ theorem unequal_runner_iff {a b : Nat} (ha : 2 ≤ a) (hb : 2 ≤ b) (s : Nat �
   · rintro ⟨h,eq⟩
     rw [aligned_cost _ _ _ h,eq]
 
+def opposite (s : Nat → Bool) (i : Nat) := !(s i)
+
+theorem opposite_cut (xs : List Nat) (s : Nat → Bool) : SameCut xs s (opposite s) := by
+  intro i _ j _
+  simp [cutGraph,opposite]
+
+theorem opposite_switches (a b : Nat) (s : Nat → Bool) :
+    switchCount a b s + switchCount a b (opposite s) = a+b+2 := by
+  have eq : switched a (opposite s) = fun i => !(switched a s i) := by
+    funext i
+    unfold switched opposite
+    cases naturalSide a i <;> cases s i <;> rfl
+  unfold switchCount
+  rw [eq,split_count,core_size]
+
+theorem normalize_runner {k : Nat} (big : 2 ≤ k) (s : Nat → Bool)
+    (cost : scoreSplit k k s = 3*k) :
+    ∃ t, SameCut (List.range (3+k+k)) s t ∧ switchCount k k t = 1 ∧
+      scoreSplit k k t = 3*k := by
+  rcases balanced_runner_shape big s cost with one | many
+  · exact ⟨s,fun _ _ _ _ => rfl,one,cost⟩
+  · have eq := opposite_switches k k s
+    refine ⟨opposite s,opposite_cut _ _,by omega,?_⟩
+    rw [score_exact,← same_cost (opposite_cut _ s),← score_exact,cost]
+
+theorem core_positive {a b i : Nat} (hi : i ∈ core a b) : 0 < i := by
+  simp only [core,List.mem_cons,List.mem_append] at hi
+  rcases hi with h | h | h | h
+  · omega
+  · omega
+  · have := left_limits h; omega
+  · have := right_limits h; omega
+
+theorem center_switch_bound (k : Nat) (s : Nat → Bool) :
+    1+k ≤ centerCost k k s + switchCount k k s := by
+  let t := placeZero k (s 0)
+  have old := aligned_degree k k t (place_agrees _ _ _)
+  simp only [ite_self] at old
+  have d := degree_triangle (subdivided k) s t 0 (core k k)
+  rw [old] at d
+  have eq : (core k k).filter (fun i => cutGraph s 0 i != cutGraph t 0 i) =
+      (core k k).filter (switched k s) := by
+    apply List.filter_congr
+    intro i hi
+    have ne := Nat.ne_of_gt (core_positive hi)
+    simp only [cutGraph,t,placeZero,ne,if_false,if_true,switched]
+    cases s 0 <;> cases s i <;> cases naturalSide k i <;> rfl
+  rw [eq] at d
+  exact d
+
+theorem runner_endpoints {k : Nat} (big : 2 ≤ k) {s : Nat → Bool}
+    (one : switchCount k k s = 1) (cost : scoreSplit k k s = 3*k) :
+    s 1 = s 2 ∧ centerCost k k s = k := by
+  have bound := center_switch_bound k s
+  have eq := ((balanced_runner_iff big s).mp cost).2
+  unfold splitPenalty cutGraph at eq
+  cases a : s 1 <;> cases b : s 2 <;> simp [a,b] at eq ⊢ <;> omega
+
+theorem endpoint_switches {a b : Nat} {s : Nat → Bool} (same : s 1 = s 2) :
+    switchCount a b s =
+      1 + ((leftBlock a ++ rightBlock a b).filter (switched a s)).length := by
+  unfold switchCount core
+  have x : switched a s 1 = !s 2 := by
+    rw [switched,same,show naturalSide a 1 = true by rfl]
+    cases s 2 <;> rfl
+  have y : switched a s 2 = s 2 := by
+    rw [switched,show naturalSide a 2 = false by rfl]
+    cases s 2 <;> rfl
+  rw [List.filter_cons,List.filter_cons,x,y]
+  cases s 2 <;> simp [Nat.add_comm]
+
+theorem unchanged_blocks {a b : Nat} {s : Nat → Bool} (same : s 1 = s 2)
+    (one : switchCount a b s = 1) :
+    ∀ i ∈ leftBlock a ++ rightBlock a b, s i = naturalSide a i := by
+  rw [endpoint_switches same] at one
+  have empty := List.eq_nil_of_length_eq_zero (show
+    ((leftBlock a ++ rightBlock a b).filter (switched a s)).length = 0 by omega)
+  intro i hi
+  have eq := List.filter_eq_nil_iff.mp empty i hi
+  symm
+  simpa [switched] using eq
+
+theorem ordinary_center (k : Nat) (s : Nat → Bool)
+    (old : ∀ i ∈ leftBlock k ++ rightBlock k k, s i = naturalSide k i) :
+    degree (edits (subdivided k) s) (leftBlock k ++ rightBlock k k) 0 = k := by
+  let g := edits (subdivided k) s
+  have l := uniform_degree g (leftBlock k) 0 (!s 0) (by
+    intro i hi
+    simp only [g,edits,cutGraph,old i (List.mem_append.mpr (Or.inl hi)),
+      naturalSide,subdivided,left_class hi]
+    cases s 0 <;> rfl)
+  have r := uniform_degree g (rightBlock k k) 0 (s 0) (by
+    intro i hi
+    simp only [g,edits,cutGraph,old i (List.mem_append.mpr (Or.inr hi)),
+      naturalSide,subdivided,right_class hi]
+    cases s 0 <;> rfl)
+  change degree g _ _ = _
+  unfold degree at *
+  rw [List.filter_append,List.length_append,l,r]
+  cases s 0 <;> simp [leftBlock,rightBlock]
+
+theorem center_endpoints (k : Nat) (s : Nat → Bool)
+    (same : s 1 = s 2) (one : switchCount k k s = 1) :
+    centerCost k k s = k ↔ s 0 ≠ s 1 := by
+  have old := unchanged_blocks same one
+  unfold centerCost core
+  rw [degree_cons,degree_cons,ordinary_center k s old]
+  simp only [edits,cutGraph,show subdivided k 0 1 = true by rfl,
+    show subdivided k 0 2 = true by rfl,← same]
+  cases s 0 <;> cases s 1 <;> simp [Bool.toNat] <;> omega
+
+def endpointRunner (k : Nat) (side : Bool) (i : Nat) :=
+  if i = 0 then !side else if endpointSide i then side else naturalSide k i
+
+theorem runner_on_blocks {k i : Nat} (side : Bool)
+    (hi : i ∈ leftBlock k ++ rightBlock k k) :
+    endpointRunner k side i = naturalSide k i := by
+  have mem : i ∈ core k k := List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hi)
+  simp [endpointRunner,Nat.ne_of_gt (core_positive mem),block_not_endpoint hi]
+
+theorem runner_attains {k : Nat} (big : 2 ≤ k) (side : Bool) :
+    scoreSplit k k (endpointRunner k side) = 3*k := by
+  let s := endpointRunner k side
+  have same : s 1 = s 2 := rfl
+  have empty : (leftBlock k ++ rightBlock k k).filter (switched k s) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro i hi
+    rw [switched,show s i = naturalSide k i from runner_on_blocks side hi]
+    simp
+  have one : switchCount k k s = 1 := by rw [endpoint_switches same,empty]; rfl
+  have ne : s 0 ≠ s 1 := by change (!side) ≠ side; cases side <;> decide
+  apply (balanced_runner_iff big s).mpr
+  refine ⟨Or.inl one,?_⟩
+  rw [(center_endpoints k s same one).mpr ne]
+  simp [splitPenalty,cutGraph,same]
+
+theorem normalized_runner_eq {k : Nat} (big : 2 ≤ k) {s : Nat → Bool}
+    (one : switchCount k k s = 1) (cost : scoreSplit k k s = 3*k) :
+    ∀ i ∈ List.range (3+k+k), s i = endpointRunner k (s 1) i := by
+  obtain ⟨same,center⟩ := runner_endpoints big one cost
+  have ne := (center_endpoints k s same one).mp center
+  intro i hi
+  rw [block_range] at hi
+  simp only [List.mem_cons] at hi
+  rcases hi with rfl | rfl | rfl | mem
+  · change s 0 = !(s 1)
+    cases a : s 0 <;> cases b : s 1 <;> simp [a,b] at ne ⊢
+  · rfl
+  · exact same.symm
+  · rw [runner_on_blocks _ mem,unchanged_blocks same one _ mem]
+
+theorem runner_classification {k : Nat} (big : 2 ≤ k) (s : Nat → Bool) :
+    scoreSplit k k s = 3*k ↔
+      ∃ side : Bool, SameCut (List.range (3+k+k)) s (endpointRunner k side) := by
+  constructor
+  · intro cost
+    obtain ⟨t,eq,one,val⟩ := normalize_runner big s cost
+    have old := normalized_runner_eq big one val
+    refine ⟨t 1,?_⟩
+    intro i hi j hj
+    rw [eq i hi j hj,cutGraph,old i hi,old j hj]
+    rfl
+  · rintro ⟨side,eq⟩
+    rw [score_exact,same_cost eq,← score_exact,runner_attains big]
+
+theorem runner_distinct {k : Nat} (pos : 0 < k) :
+    ¬ SameCut (List.range (3+k+k)) (endpointRunner k false) (endpointRunner k true) := by
+  intro same
+  have mem : 3 ∈ leftBlock k ++ rightBlock k k := by
+    apply List.mem_append.mpr
+    exact Or.inl (List.mem_range'.mpr ⟨0,pos,rfl⟩)
+  have eq := same 1 (List.mem_range.mpr (by omega)) 3 (List.mem_range.mpr (by omega))
+  rw [cutGraph,cutGraph,runner_on_blocks _ mem,runner_on_blocks _ mem] at eq
+  change (false != naturalSide k 3) = (true != naturalSide k 3) at eq
+  cases h : naturalSide k 3 <;> simp [h] at eq
+
 end Extremal

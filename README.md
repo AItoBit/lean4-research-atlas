@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Exact cut scoring and second-cost criteria | Which vertex can switch at the second cost? |
+| Graphs | Exactly two second-cost cuts for balanced subdivisions of order at least seven | What changes when the smaller part has size two? |
 
 ### A first joint project — certified packing search
 
@@ -601,9 +601,23 @@ Write N = a+b+2 for the original order, d for the number of original vertices sw
 
 For a=b=k ≥ 2, balanced_runner_iff characterizes cost 3k by two simultaneous tests. Either d=1 or d=N−1, and q+2c=k. Thus exactly one original vertex switches after a possible exchange of the side names. For unequal a,b both at least two, unequal_runner_iff requires keeping the original split and placing the new vertex on the smaller side.
 
+### Exactly two cuts at the second cost
+
+For equal original parts of size k+1 with k ≥ 2, Extremal.runner_classification describes every partition costing 3k. Exchange side names if necessary so that exactly one old vertex switches. Edits at the new vertex cost at least k. The score formula therefore forces the original endpoints onto the same side. Only an endpoint can have switched. The new vertex must lie opposite both endpoints.
+
+Extremal.runner_attains and Extremal.runner_distinct prove that both choices work and give different cuts. Enumerating all assignments with the highest vertex fixed to false gives two for each k from 2 through 6.
+
+```lean
+import Atlas.Extremal
+open Extremal
+#eval (List.range' 2 5).map fun k =>
+  ((List.range (2^(2*k+2))).filter fun n =>
+    scoreSplit k k (fun i => n.testBit i) == 3*k).length
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,868 nonblank lines and 1,032 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,027 nonblank lines and 1,047 theorem declarations including private lemmas.
 
 ```sh
 lake build
