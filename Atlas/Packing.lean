@@ -444,4 +444,172 @@ theorem rigidity_iff (s : Int) (hs : 0 ≤ s) :
     · apply (even_optimal_iff _ _).mp
       exact ⟨by rw [show 2*((s.toNat/2:Nat):Int) = s by omega]; exact ok,len⟩
 
+theorem unit_gap (p q : Point) :
+    separated 1 p q ↔ p.1+2 ≤ q.1 ∨ q.1+2 ≤ p.1 ∨ p.2+2 ≤ q.2 ∨ q.2+2 ≤ p.2 := by
+  change 4 ≤ (p.1-q.1)^2 + (p.2-q.2)^2 ↔ _
+  constructor
+  · intro h
+    by_cases x : -1 ≤ p.1-q.1 ∧ p.1-q.1 ≤ 1
+    · by_cases y : -1 ≤ p.2-q.2 ∧ p.2-q.2 ≤ 1
+      · have a := small_square _ x
+        have b := small_square _ y
+        omega
+      · omega
+    · omega
+  · intro h
+    have a := square_lower (p.1-q.1) 0 (by decide) (by omega)
+    have b := square_lower (p.2-q.2) 0 (by decide) (by omega)
+    by_cases x : p.1+2 ≤ q.1 ∨ q.1+2 ≤ p.1
+    · have r := square_lower (p.1-q.1) 2 (by decide) (by omega)
+      omega
+    · have r := square_lower (p.2-q.2) 2 (by decide) (by omega)
+      omega
+
+def options (c : Nat × Nat) : List Point :=
+  let x := 2*(c.1:Int)+1
+  let y := 2*(c.2:Int)+1
+  [(x,y),(x,y+1),(x+1,y),(x+1,y+1)]
+
+theorem options_spec (c : Nat × Nat) (p : Point) :
+    p ∈ options c ↔ 1 ≤ p.1 ∧ 1 ≤ p.2 ∧ tile p = c := by
+  rcases c with ⟨i,j⟩
+  rcases p with ⟨x,y⟩
+  simp only [options,List.mem_cons,List.not_mem_nil,Prod.mk.injEq,tile]
+  simp only [or_false]; constructor <;> intro h <;> omega
+
+theorem options_unique (c : Nat × Nat) : (options c).Nodup := by
+  simp [options,List.nodup_cons] <;> omega
+
+def extendTile (s : Int) (c : Nat × Nat) (ps : List Point) :=
+  ((options c).filter fun p => inside s 1 p &&
+    ps.all (fun q => decide ((2*1:Int)^2 ≤ sqDist p q))).map fun p => p :: ps
+
+def enumerateTiles (s : Int) : List (Nat × Nat) → List (List Point)
+  | [] => [[]]
+  | c :: cs => (enumerateTiles s cs).flatMap (extendTile s c)
+
+theorem extend_spec (s : Int) (c : Nat × Nat) (ps : List Point) (p : Point)
+    (qs : List Point) :
+    p :: qs ∈ extendTile s c ps ↔ qs = ps ∧ tile p = c ∧ inside s 1 p = true ∧
+      ∀ q ∈ ps, (2*1:Int)^2 ≤ sqDist p q := by
+  simp only [extendTile,List.mem_map,List.mem_filter,options_spec,Bool.and_eq_true,
+    List.all_eq_true,decide_eq_true_eq,List.cons.injEq]
+  constructor
+  · rintro ⟨a,⟨⟨_,_,eq⟩,b,r⟩,rfl,rfl⟩
+    exact ⟨rfl,eq,b,r⟩
+  · rintro ⟨rfl,eq,b,r⟩
+    have h := b
+    simp only [inside,decide_eq_true_eq] at h
+    exact ⟨p,⟨⟨h.1,h.2.2.1,eq⟩,b,r⟩,rfl,rfl⟩
+
+theorem enumerate_spec (s : Int) (cs : List (Nat × Nat)) (ps : List Point) :
+    ps ∈ enumerateTiles s cs ↔ check s 1 ps = true ∧ ps.map tile = cs := by
+  induction cs generalizing ps with
+  | nil => cases ps <;> simp [enumerateTiles,check]
+  | cons c cs ih =>
+    cases ps with
+    | nil => simp [enumerateTiles,extendTile]
+    | cons p ps =>
+      simp only [enumerateTiles,List.mem_flatMap,ih,extend_spec,check,Bool.and_eq_true,
+        List.all_eq_true,decide_eq_true_eq,List.map_cons,List.cons.injEq]
+      constructor
+      · rintro ⟨_,⟨ok,m⟩,rfl,t,b,r⟩
+        exact ⟨⟨⟨b,r⟩,ok⟩,t,m⟩
+      · rintro ⟨⟨⟨b,r⟩,ok⟩,t,m⟩
+        exact ⟨ps,⟨ok,m⟩,rfl,t,b,r⟩
+
+theorem extend_unique (s : Int) (c : Nat × Nat) (ps : List Point) :
+    (extendTile s c ps).Nodup := by
+  unfold extendTile
+  apply List.pairwise_map.mpr
+  apply ((options_unique c).filter _).imp
+  intro a b ne eq
+  exact ne (List.cons.inj eq).1
+
+theorem extend_tail {s : Int} {c : Nat × Nat} {ps qs : List Point}
+    (h : qs ∈ extendTile s c ps) : qs.tail = ps := by
+  obtain ⟨_,_,rfl⟩ := List.mem_map.mp h
+  rfl
+
+theorem batch_unique (s : Int) (c : Nat × Nat) {ls : List (List Point)}
+    (h : ls.Nodup) : (ls.flatMap (extendTile s c)).Nodup := by
+  induction ls with
+  | nil => simp
+  | cons ps ls ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp h
+    rw [List.flatMap_cons]
+    apply List.pairwise_append.mpr
+    refine ⟨extend_unique _ _ _,ih tail,?_⟩
+    intro a ha b hb eq
+    subst b
+    obtain ⟨qs,hq,mem⟩ := List.mem_flatMap.mp hb
+    have e := (extend_tail ha).symm.trans (extend_tail mem)
+    exact fresh (e.symm ▸ hq)
+
+theorem enumerate_unique (s : Int) (cs : List (Nat × Nat)) :
+    (enumerateTiles s cs).Nodup := by
+  induction cs with
+  | nil => simp [enumerateTiles]
+  | cons c cs ih => exact batch_unique s c ih
+
+theorem sort_tiles {ps : List Point} {cs : List (Nat × Nat)}
+    (h : (ps.map tile).Perm cs) : ∃ qs, ps.Perm qs ∧ qs.map tile = cs := by
+  induction cs generalizing ps with
+  | nil =>
+    have e := h.length_eq
+    simp at e
+    subst ps
+    exact ⟨[],List.Perm.refl _,rfl⟩
+  | cons c cs ih =>
+    obtain ⟨p,hp,e⟩ := List.mem_map.mp (h.mem_iff.mpr (by simp : c ∈ c :: cs))
+    subst c
+    have perm := List.perm_cons_erase hp
+    have t := ((perm.map tile).symm.trans h).cons_inv
+    obtain ⟨qs,r,m⟩ := ih t
+    exact ⟨p :: qs,perm.trans (r.cons p),by simp [m]⟩
+
+theorem canonical_eq {ps qs : List Point} (h : ps.Perm qs)
+    (m : ps.map tile = qs.map tile) (nd : (ps.map tile).Nodup) : ps = qs := by
+  induction ps generalizing qs with
+  | nil => simpa using h.length_eq.symm
+  | cons p ps ih =>
+    cases qs with
+    | nil => simp at m
+    | cons q qs =>
+      obtain ⟨e,t⟩ := List.cons.inj m
+      obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+      have eq : q = p := by
+        rcases List.mem_cons.mp (h.mem_iff.mpr (by simp : q ∈ q :: qs)) with eq | mem
+        · exact eq
+        · exact False.elim (fresh (List.mem_map.mpr ⟨q,mem,e.symm⟩))
+      subst q
+      rw [ih h.cons_inv t tail]
+
+def optima (n : Nat) := enumerateTiles (2*(n:Int)+1) (cells (List.range n) n)
+
+theorem optima_complete (n : Nat) (ps : List Point) :
+    check (2*(n:Int)+1) 1 ps = true ∧ ps.length = n*n ↔
+      ∃ qs ∈ optima n, ps.Perm qs := by
+  constructor
+  · rintro ⟨ok,len⟩
+    have perm := (tile_bound (n:=n) (Int.le_refl _) ok).resolve_left (by omega)
+    obtain ⟨qs,r,m⟩ := sort_tiles perm
+    exact ⟨qs,(enumerate_spec _ _ _).mpr ⟨reorder r _ _ ok,m⟩,r⟩
+  · rintro ⟨qs,mem,r⟩
+    obtain ⟨ok,m⟩ := (enumerate_spec _ _ _).mp mem
+    refine ⟨reorder r.symm _ _ ok,r.length_eq.trans ?_⟩
+    simpa [cells_count] using congrArg List.length m
+
+theorem optima_canonical {n : Nat} {ps qs : List Point} (a : ps ∈ optima n)
+    (b : qs ∈ optima n) (r : ps.Perm qs) : ps = qs := by
+  obtain ⟨ok,m⟩ := (enumerate_spec _ _ _).mp a
+  exact canonical_eq r (m.trans ((enumerate_spec _ _ _).mp b).2.symm)
+    (tile_unique ((check_iff _ _ _).mp ok))
+
+theorem count_three : (optima 1).length = 4 := by decide
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1500000 in
+theorem count_five : (optima 2).length = 79 := by decide +kernel
+
 end Packing

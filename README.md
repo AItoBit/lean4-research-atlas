@@ -227,9 +227,18 @@ Packing.rigidity_iff classifies every nonnegative integer side. At even sides, c
 
 As an independent finite check, enumerating all subsets of the optimal size and rejecting pairs with squared distance below four gives 1, 1, 1, 4, 1, 79 and 1 sets for sides 0 through 6 respectively. These counts are experimental.
 
+### Enumerating odd squares
+
+For side 2n+1, Packing.optima n enumerates one representative per optimal set. Theorems enumerate_unique, optima_complete and optima_canonical exclude repeated lists, missing solutions and distinct permutations of one solution. Rotations and reflections count separately when they change the point set. The kernel checks the counts 4 and 79 for sides 3 and 5. Runtime evaluation gives 3600 and 281571 for sides 7 and 9. Memory grows with the full output.
+
+```lean
+import Atlas.Packing
+#eval (List.range 5).map fun n => (Packing.optima n).length
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,829 nonblank lines and 585 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,978 nonblank lines and 600 theorem declarations including private lemmas.
 
 ```sh
 lake build
