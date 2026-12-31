@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Certified search for a two-edit saving or global equality | Can the guaranteed saving grow with the deficit? |
+| Graphs | Addition-only completion for n ≥ 2k+4 | Which nonbipartite graphs reach n = 2k+3? |
 
 ### A first joint project — certified packing search
 
@@ -551,9 +551,17 @@ open Extremal
 -- some 0
 ```
 
+### Completion by adding edges alone
+
+Extremal.linear_edit_bound applies to a triangle-free graph with n vertices and at least floor(n²/4) − k edges. If n ≥ 2k+4, a complete bipartite graph on the same vertices can be reached by adding at most k edges and deleting none.
+
+Let d be the maximum degree and B the cut loss for a maximum neighborhood. An internal edge forces d + B ≤ k + 1. Its endpoints have disjoint neighborhoods and the total shortfall in their degrees is bounded by the neighborhood loss. Extremal.half_cut_gap gives floor(n/2) ≤ d + B, which rules out an internal edge in the stated range.
+
+Extremal.obstruction_order gives n ≤ 2k+3 for nonbipartite examples. Extremal.pentagon_boundary verifies equality for the five-cycle at k = 1. This rules out lowering the uniform threshold by one. It leaves equality for other deficits open in this module.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,882 nonblank lines and 951 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,023 nonblank lines and 963 theorem declarations including private lemmas.
 
 ```sh
 lake build

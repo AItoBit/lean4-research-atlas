@@ -876,26 +876,74 @@ theorem positive_edge (pos : 0 < edges e vs) :
     | true => exact False.elim (no ⟨x,hx,y,hy,h⟩))
   omega
 
-theorem regular_internal_lower (sym : SymmetricOn e vs) (free : NoTriangles e vs)
-    {d : Nat} (reg : RegularOn e vs d) {v : Nat} (hv : v ∈ vs)
-    (pos : 0 < edges e (vs.filter (fun y => !e v y))) :
-    d ≤ edges e (vs.filter (fun y => !e v y)) + 1 := by
+theorem one_loss {x d : Nat} {xs : List Nat} (hx : x ∈ xs) (cx : c x = true) :
+    d - degree e vs x ≤ degreeLoss e vs c d xs := by
+  induction xs with
+  | nil => simp at hx
+  | cons a xs ih =>
+    rw [degreeLoss]
+    rcases List.mem_cons.mp hx with rfl | mem
+    · rw [cx,if_pos rfl]
+      omega
+    · have h := ih mem
+      omega
+
+theorem pair_loss {x y d : Nat} {xs : List Nat} (hx : x ∈ xs) (hy : y ∈ xs)
+    (cx : c x = true) (cy : c y = true) (ne : x ≠ y) :
+    d - degree e vs x + (d - degree e vs y) ≤ degreeLoss e vs c d xs := by
+  induction xs with
+  | nil => simp at hx
+  | cons a xs ih =>
+    rw [degreeLoss]
+    rcases List.mem_cons.mp hx with rfl | mx
+    · have my := (List.mem_cons.mp hy).resolve_left (Ne.symm ne)
+      rw [cx,if_pos rfl]
+      exact Nat.add_le_add_left (one_loss my cy) _
+    · rcases List.mem_cons.mp hy with rfl | my
+      · rw [cy,if_pos rfl,Nat.add_comm]
+        exact Nat.add_le_add_left (one_loss mx cx) _
+      · have h := ih mx my
+        omega
+
+theorem internal_obstruction (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (v : Nat) (pos : 0 < edges e (vs.filter (fun y => !e v y))) :
+    degree e vs v ≤ edges e (vs.filter (fun y => !e v y)) + neighborLoss e vs v + 1 := by
   let outside := vs.filter (fun y => !e v y)
   have sub : outside ⊆ vs := List.filter_sublist.subset
   have s : SymmetricOn e outside := fun i hi j hj => sym i (sub hi) j (sub hj)
   have f : NoTriangles e outside := fun i hi j hj k hk =>
     free i (sub hi) j (sub hj) k (sub hk)
   obtain ⟨x,hx,y,hy,edge⟩ := positive_edge pos
+  have ne : x ≠ y := by
+    intro eq
+    subst y
+    rw [loopless free (sub hx)] at edge
+    contradiction
   have inner := incident_pair_bound s f hx hy edge
   have outer := disjoint_degree sym free (sub hx) (sub hy) edge
-    (vs.filter (e v)) (List.filter_sublist.subset)
+    (vs.filter (e v)) List.filter_sublist.subset
   have dx := split_degree e vs (e v) x
   have dy := split_degree e vs (e v) y
-  rw [reg x (sub hx)] at dx
-  rw [reg y (sub hy)] at dy
-  have size : (vs.filter (e v)).length = d := reg v hv
+  have losses := pair_loss (e:=e) (vs:=vs) (d:=degree e vs v)
+    (c:=fun z => !e v z) (sub hx) (sub hy) (List.mem_filter.mp hx).2
+    (List.mem_filter.mp hy).2 ne
+  change _ ≤ degree e vs v at outer
   unfold outside at inner
+  unfold neighborLoss
   omega
+
+theorem regular_internal_lower (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {d : Nat} (reg : RegularOn e vs d) {v : Nat} (hv : v ∈ vs)
+    (pos : 0 < edges e (vs.filter (fun y => !e v y))) :
+    d ≤ edges e (vs.filter (fun y => !e v y)) + 1 := by
+  have bound : ∀ x ∈ vs, degree e vs x ≤ d := fun x hx => Nat.le_of_eq (reg x hx)
+  have zero : neighborLoss e vs v = 0 := by
+    unfold neighborLoss
+    rw [reg v hv,loss_zero_iff bound vs (fun _ h => h)]
+    exact fun x hx _ => reg x hx
+  have lower := internal_obstruction sym free v pos
+  rw [reg v hv,zero,Nat.add_zero] at lower
+  exact lower
 
 theorem local_tight_only_five (sym : SymmetricOn e vs) (free : NoTriangles e vs)
     (tight : LocalSharp e vs) (pos : edges e vs < peak vs.length) :
@@ -1059,5 +1107,110 @@ theorem no_saving_iff (sym : SymmetricOn e vs) (free : NoTriangles e vs) :
 theorem pentagon_no_saving : findSaving pentagon five = none := by decide
 
 theorem empty_square_saving : findSaving (fun _ _ => false) [0,1,2,3] = some 0 := by decide
+
+theorem peak_step (n : Nat) : peak (n+1) = peak n + (n+1)/2 := by
+  unfold peak
+  rw [show (n+1+1)/2 = n/2+1 by omega,Nat.mul_succ,Nat.mul_comm ((n+1)/2) (n/2)]
+
+theorem half_product_gap (a b : Nat) :
+    (a+b)/2 + a*b ≤ a + peak (a+b) := by
+  have bound := product_bound (a+1) b
+  rw [show a+1+b = a+b+1 by omega,peak_step,Nat.succ_mul] at bound
+  omega
+
+theorem half_cut_gap (s : Nat → Bool) (xs : List Nat) :
+    xs.length/2 ≤ (xs.filter s).length + cutLoss s xs := by
+  have bound := half_product_gap (xs.filter s).length (xs.filter (fun y => !s y)).length
+  rw [split_count,← cut_size] at bound
+  unfold cutLoss
+  omega
+
+theorem obstruction_budget (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {v : Nat} (hv : v ∈ vs) (maximal : ∀ x ∈ vs, degree e vs x ≤ degree e vs v)
+    (pos : 0 < edges (internal e (e v)) vs) :
+    degree e vs v + cutLoss (e v) vs ≤ peak vs.length - edges e vs + 1 := by
+  have account := deficit_decomposition sym free hv maximal
+  have zero := (near_bipartite sym free hv maximal (k:=peak vs.length) (by omega)).1
+  rw [internal_size,zero,Nat.zero_add] at pos account
+  have lower := internal_obstruction sym free v pos
+  omega
+
+theorem dense_independent (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {v : Nat} (hv : v ∈ vs) (maximal : ∀ x ∈ vs, degree e vs x ≤ degree e vs v)
+    (dense : peak vs.length - edges e vs + 1 < vs.length/2) :
+    edges (internal e (e v)) vs = 0 := by
+  apply Nat.eq_zero_of_not_pos
+  intro pos
+  have budget := obstruction_budget sym free hv maximal pos
+  have half := half_cut_gap (e v) vs
+  change vs.length/2 ≤ degree e vs v + cutLoss (e v) vs at half
+  omega
+
+theorem dense_completion (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (dense : peak vs.length - edges e vs + 1 < vs.length/2) :
+    ∃ s, (∀ x ∈ vs, ∀ y ∈ vs, e x y = true → cutGraph s x y = true) ∧
+      edges (edits e s) vs ≤ peak vs.length - edges e vs := by
+  cases vs with
+  | nil => simp at dense
+  | cons x xs =>
+    let vertices := x :: xs
+    let v := Discovery.pick (degree e vertices) x xs
+    have hv : v ∈ vertices := Discovery.pick_mem _ _ _
+    have maximal : ∀ y ∈ vertices, degree e vertices y ≤ degree e vertices v :=
+      fun _ hy => Discovery.pick_max _ _ _ hy
+    have zero := dense_independent sym free hv maximal dense
+    have si : SymmetricOn (internal e (e v)) vertices := by
+      intro i hi j hj
+      unfold internal cutGraph
+      rw [sym i hi j hj]
+      cases e v i <;> cases e v j <;> rfl
+    have diag : ∀ i ∈ vertices, internal e (e v) i i = false := by
+      intro i hi
+      simp [internal,loopless free hi]
+    have none := zero_edges si diag zero
+    refine ⟨e v,?_,?_⟩
+    · intro i hi j hj edge
+      have h := none i hi j hj
+      simpa [internal,edge] using h
+    · have eq := cut_balance e (e v) (x :: xs)
+      have ub := cut_bound (e v) (x :: xs)
+      rw [edit_count]
+      unfold vertices at zero
+      omega
+
+theorem linear_edit_bound (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {k : Nat} (near : peak vs.length ≤ edges e vs + k) (size : 2*k+4 ≤ vs.length) :
+    ∃ s, edges (internal e s) vs = 0 ∧ edges (missing e s) vs ≤ k := by
+  obtain ⟨s,cross,budget⟩ := dense_completion sym free (by omega)
+  have zero : edges (internal e s) vs = 0 := by
+    apply independent_edges
+    intro x hx y hy
+    cases edge : e x y with
+    | false => simp [internal,edge]
+    | true => simp [internal,cross x hx y hy edge]
+  rw [edit_count] at budget
+  exact ⟨s,zero,by omega⟩
+
+theorem obstruction_order (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (bad : ∀ s, 0 < edges (internal e s) vs) :
+    vs.length ≤ 2*(peak vs.length - edges e vs)+3 := by
+  apply Nat.le_of_not_gt
+  intro large
+  obtain ⟨s,zero,_⟩ := linear_edit_bound sym free
+    (k:=peak vs.length - edges e vs) (by omega) (by omega)
+  have pos := bad s
+  omega
+
+theorem pentagon_boundary :
+    five.length = 2*(peak five.length - edges pentagon five)+3 ∧
+    ∀ s, 0 < edges (internal pentagon s) five := by
+  refine ⟨by decide,?_⟩
+  intro s
+  have lower := pentagon_lower s
+  rw [edit_count] at lower
+  have eq := cut_balance pentagon s five
+  have cap := cut_bound s five
+  have deficit := pentagon_deficit
+  omega
 
 end Extremal
