@@ -6078,4 +6078,129 @@ theorem count_equal_copies :
     countWinners [(a,7),(b,7),(a,5)] =
       [(0,0,1),(1,7,2),(2,0,0),(3,0,0),(4,0,0)] := by decide
 
+def activeScore (d : Nat) (r : Nat × PrizeTally) : Nat :=
+  if 0 < r.2.2 then r.2.1 + r.1*d else 0
+
+def bestFromCounts (t : TallyTable) (d : Nat) :=
+  t.foldr (fun r z => max (activeScore d r) z) 0
+
+theorem best_from_counts (xs : List PrizeDisk) (d : Nat) :
+    bestFromCounts (countWinners xs) d = bonusValue xs d := by
+  have spec := max_fold_iff (activeScore d) (countWinners xs)
+  apply Nat.le_antisymm
+  · apply (spec _).mpr
+    rintro ⟨k,w,n⟩ mem
+    change (if 0 < n then w + k*d else 0) ≤ _
+    split
+    · rename_i pos
+      obtain ⟨ys,hy,sz,val⟩ := level_witness xs k ((count_positive_iff mem).mp pos)
+      obtain ⟨sub,ok⟩ := (prize_choices _ _).mp hy
+      rw [(count_member.mp mem).2.1,← val,← sz]
+      exact bonus_lower sub ok d
+    · exact Nat.zero_le _
+  · obtain ⟨ys,sub,ok,cap,eq⟩ := bonus_witness xs d
+    have hy := (prize_choices _ _).mpr ⟨sub,ok⟩
+    have mem : (ys.length,sizeTally (prizeChoices xs) ys.length) ∈ countWinners xs := by
+      rw [count_exact,tallyRows]
+      exact List.mem_map.mpr ⟨ys.length,List.mem_range.mpr (by omega),rfl⟩
+    have pos := (count_positive_iff mem).mpr (longest_bound hy)
+    have bound := (spec (bestFromCounts (countWinners xs) d)).mp (Nat.le_refl _) _ mem
+    rw [activeScore,if_pos pos] at bound
+    rw [eq]
+    exact Nat.le_trans (Nat.add_le_add_right (level_upper hy) _) bound
+
+def winnersAt (xs : List PrizeDisk) (d : Nat) :=
+  (prizeChoices xs).filter fun ys => decide (prize ys + ys.length*d = bonusValue xs d)
+
+def contribution (d v : Nat) (r : Nat × PrizeTally) :=
+  if r.2.1 + r.1*d = v then r.2.2 else 0
+
+theorem contribution_exact (xs : List PrizeDisk) (d k : Nat) :
+    contribution d (bonusValue xs d) (k,sizeTally (prizeChoices xs) k) =
+    ((winnersAt xs d).filter fun ys => decide (ys.length = k)).length := by
+  let rows := (prizeChoices xs).filter (fun ys => decide (ys.length = k))
+  let w := prize (richest rows)
+  have rearrange : (winnersAt xs d).filter (fun ys => decide (ys.length = k)) =
+      rows.filter (fun ys => decide (prize ys + k*d = bonusValue xs d)) := by
+    unfold winnersAt rows
+    rw [List.filter_filter,List.filter_filter]
+    apply List.filter_congr
+    intro ys _
+    apply Bool.eq_iff_iff.mpr
+    by_cases h : ys.length = k <;> simp [h]
+  rw [rearrange]
+  change (if w + k*d = bonusValue xs d then (winningRows rows).length else 0) = _
+  split
+  · rename_i tie
+    unfold winningRows
+    rw [← tie]
+    simp [w]
+  · rename_i miss
+    symm
+    rw [List.filter_eq_nil_iff.mpr (by
+      intro ys mem
+      obtain ⟨hy,sz⟩ := List.mem_filter.mp mem
+      have len := of_decide_eq_true sz
+      have below : prize ys ≤ w := (richest_spec rows).2 ys mem
+      have ne : prize ys + k*d ≠ bonusValue xs d := by
+        intro hit
+        by_cases le : k ≤ maxCount xs
+        · obtain ⟨zs,hz,lz,vz⟩ := level_witness xs k le
+          obtain ⟨sub,ok⟩ := (prize_choices _ _).mp hz
+          have b := bonus_lower sub ok d
+          change prize zs = w at vz
+          rw [lz,vz] at b
+          omega
+        · exact le (len ▸ (show ys.length ≤ maxCount xs from longest_bound hy))
+      simp [ne])]
+    rfl
+
+theorem sum_sizes {α : Type} (rows : List (List α)) (n : Nat) :
+    totalWeight (List.range n) (fun k =>
+      (rows.filter fun ys => decide (ys.length = k)).length) =
+    (rows.filter fun ys => decide (ys.length < n)).length := by
+  induction n with
+  | zero => simp [totalWeight]
+  | succ n ih =>
+    rw [List.range_succ,weight_append,ih]
+    simp only [totalWeight,List.foldr_cons,List.foldr_nil,Nat.add_zero]
+    clear ih
+    induction rows with
+    | nil => rfl
+    | cons a rows step =>
+      by_cases lt : a.length < n
+      · simp [List.filter,lt,show a.length ≠ n by omega,show a.length < n+1 by omega]
+        omega
+      · by_cases eq : a.length = n
+        · simp [List.filter,eq,step]
+        · simp [List.filter,lt,eq,show ¬a.length < n+1 by omega,step]
+
+def bonusWinners (t : TallyTable) (d : Nat) :=
+  totalWeight t (contribution d (bestFromCounts t d))
+
+theorem bonus_winners_exact (xs : List PrizeDisk) (d : Nat) :
+    bonusWinners (countWinners xs) d = (winnersAt xs d).length := by
+  rw [bonusWinners,best_from_counts,count_exact,tallyRows,weight_map]
+  have e := sum_sizes (winnersAt xs d) 5
+  have all : (winnersAt xs d).filter (fun ys => decide (ys.length < 5)) = winnersAt xs d := by
+    apply List.filter_eq_self.mpr
+    intro ys h
+    have ok := ((prize_choices _ _).mp (List.mem_filter.mp h).1).2
+    have cap := fraction_upper ok
+    rw [List.length_map] at cap
+    exact decide_eq_true (by omega)
+  rw [all] at e
+  rw [← e]
+  apply weight_congr
+  intro k _
+  exact contribution_exact xs d k
+
+theorem cross_size_tie :
+    let t := countWinners (((⟨(2,2),1,by decide⟩,10) : PrizeDisk) :: uniformCorners 1)
+    bonusWinners t 1 = 1 ∧ bonusWinners t 2 = 2 ∧ bonusWinners t 3 = 1 := by decide
+
+theorem all_zero_tie :
+    let t := countWinners (uniformCorners 0)
+    bonusWinners t 0 = 16 ∧ bonusWinners t 1 = 1 := by decide
+
 end Packing
