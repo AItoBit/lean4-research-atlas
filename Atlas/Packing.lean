@@ -4747,4 +4747,115 @@ theorem visits_full (xs best : List FractionCenter) (full : best.length = 4) :
 theorem repeated_eight_visits :
     repairVisits 4 (List.replicate 8 ⟨(1,1),1,by decide⟩) [] [] = 71 := by decide
 
+deriving instance DecidableEq for FractionCenter
+
+theorem fold_dominates (pre best : List FractionCenter) (rows : List (List FractionCenter))
+    {ys : List FractionCenter} (mem : ys ∈ rows) (ok : fractionValid (pre ++ ys)) :
+    (pre ++ ys).length ≤ (foldRepairs pre rows best).length := by
+  induction rows with
+  | nil => simp at mem
+  | cons x xs ih =>
+    change _ ≤ (tryRepair (pre ++ x) (foldRepairs pre xs best)).length
+    rcases List.mem_cons.mp mem with rfl | tail
+    · have h := (diagnose_iff _).mpr ((fraction_check_iff _).mpr ok)
+      unfold tryRepair
+      rw [h]
+      simp only [Option.isNone_none,if_true]
+      split <;> omega
+    · exact Nat.le_trans (ih tail) (try_length _ _)
+
+theorem fold_idempotent (pre best : List FractionCenter) (rows : List (List FractionCenter)) :
+    foldRepairs pre rows (foldRepairs pre rows best) = foldRepairs pre rows best := by
+  apply fold_skip
+  intro ys mem
+  by_cases ok : fractionValid (pre ++ ys)
+  · exact Or.inl (fold_dominates pre best rows mem ok)
+  · exact Or.inr ok
+
+theorem duplicate_prefix_bad (pre : List FractionCenter) (p : FractionCenter) :
+    ¬ fractionValid ((pre ++ [p]) ++ [p]) := by
+  rw [List.append_assoc]
+  intro ok
+  exact duplicate_invalid p (fraction_sublist ok (List.sublist_append_right pre [p,p]))
+
+theorem skip_second_copy (pre xs best : List FractionCenter) (p : FractionCenter) (k : Nat) :
+    foldRepairs (pre ++ [p]) (shortLists k (p::xs)) best =
+      foldRepairs (pre ++ [p]) (shortLists k xs) best := by
+  cases k with
+  | zero => simp [shortLists]
+  | succ k =>
+    rw [fold_split,skip_invalid _ _ _ _ (duplicate_prefix_bad pre p)]
+
+theorem collapse_adjacent (pre xs best : List FractionCenter) (p : FractionCenter) (k : Nat) :
+    foldRepairs pre (shortLists k (p::p::xs)) best =
+      foldRepairs pre (shortLists k (p::xs)) best := by
+  cases k with
+  | zero => simp [shortLists]
+  | succ k =>
+    rw [fold_split,skip_second_copy,fold_split,fold_idempotent,fold_split pre p xs k best]
+
+def packRuns : List FractionCenter → List FractionCenter
+  | [] => []
+  | [p] => [p]
+  | p::q::xs => if p = q then packRuns (q::xs) else p :: packRuns (q::xs)
+
+theorem runs_subset (xs : List FractionCenter) : (packRuns xs).Sublist xs := by
+  induction xs with
+  | nil => exact List.Sublist.refl _
+  | cons p xs ih =>
+    cases xs with
+    | nil => exact List.Sublist.refl _
+    | cons q qs =>
+      rw [packRuns]
+      split
+      · exact .cons p ih
+      · exact .cons₂ p ih
+
+theorem runs_fold (xs pre best : List FractionCenter) (k : Nat) :
+    foldRepairs pre (shortLists k (packRuns xs)) best =
+      foldRepairs pre (shortLists k xs) best := by
+  induction xs generalizing pre best k with
+  | nil => rfl
+  | cons p xs ih =>
+    cases xs with
+    | nil => rfl
+    | cons q qs =>
+      rw [packRuns]
+      split
+      · rename_i eq
+        subst p
+        rw [ih,collapse_adjacent]
+      · cases k with
+        | zero => simp [shortLists]
+        | succ k =>
+          rw [fold_split,fold_split pre p (q::qs) k best,ih,ih]
+
+theorem runs_exact (xs : List FractionCenter) :
+    streamedRepair (packRuns xs) = streamedRepair xs := by
+  rw [streamedRepair,streamedRepair,scan_fold,scan_fold,runs_fold]
+
+theorem runs_cost (xs : List FractionCenter) :
+    removalCost xs = (xs.length - (packRuns xs).length) + removalCost (packRuns xs) := by
+  have eq := runs_exact xs
+  rw [streamed_exact,streamed_exact] at eq
+  have a := (runs_subset xs).length_le
+  have b := (repair_feasible (packRuns xs)).1.length_le
+  unfold removalCost
+  rw [eq] at b ⊢
+  omega
+
+theorem runs_replicate (p : FractionCenter) (n : Nat) :
+    packRuns (List.replicate (n+1) p) = [p] := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ,List.replicate_succ,packRuns,if_pos rfl]
+    rw [List.replicate_succ] at ih
+    exact ih
+
+theorem runs_three_calls (p : FractionCenter) (n : Nat) :
+    repairVisits 4 (packRuns (List.replicate (n+1) p)) [] [] = 3 := by
+  rw [runs_replicate,visit_step]
+  rfl
+
 end Packing
