@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Input permutations realize any valid row order | Do arbitrary permutations preserve the multiset of row sizes? |
+| Geometry | Global minimum over all input permutations | How many input orders attain the minimum? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -865,9 +865,15 @@ To reconstruct rows [A₁, A₂, A₃], [B₁, B₂], [C₁], supply C₁, B₁,
 
 The function `frequencyInput` chooses rows by decreasing size. Theorem `frequency_input_cost` attains the pairwise lower bound for those rows, and `replay_improves` shows that the new grouping pass uses at most the original number of center comparisons. The construction itself first groups and sorts the input. The comparison guarantee applies only to the subsequent grouping pass. The permutation preserves the optimum and the number of winners at every natural bonus.
 
+### Optimality among all input permutations
+
+A permutation can interleave records from different centers. It can also change the order within each row. To compare two such inputs, pick one record and filter each flattened grouping by its reduced center. Both filters recover a complete row with the same multiplicity. The complementary filters leave permuted inputs with one fewer center. Theorem `rows_invariant` uses this induction to preserve both the multiset of row sizes and the pairwise lower bound.
+
+Consequently, `global_frequency_minimum` compares the replay cost with the grouping cost of every input permutation. Theorem `optimal_input_iff` characterizes all minimizers by nonincreasing row sizes in order of discovery from the right. For example, A,B,A and B,A,A both attain the minimum for two copies of A and one of B. A,A,B takes one extra test because it opens the less frequent center first. These statements concern the grouping counter alone.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,385 nonblank lines and 1,491 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,475 nonblank lines and 1,498 theorem declarations including private lemmas.
 
 ```sh
 lake build
