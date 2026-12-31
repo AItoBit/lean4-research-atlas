@@ -6866,6 +6866,12 @@ def compactRuns : List DiskBlock → List DiskBlock
   | [] => []
   | (x,n)::bs => pushRun x n (compactRuns bs)
 
+theorem run_append {α : Type} (x : α) (n m : Nat) :
+    List.replicate (n+m) x = List.replicate n x ++ List.replicate m x := by
+  induction n with
+  | zero => simp
+  | succ n ih => simp only [Nat.succ_add,List.replicate_succ,List.cons_append,ih]
+
 theorem pushRun_expand (x : PrizeDisk) (n : Nat) (bs : List DiskBlock) :
     expandBlocks (pushRun x n bs) = List.replicate n x ++ expandBlocks bs := by
   by_cases z : n = 0
@@ -6876,7 +6882,7 @@ theorem pushRun_expand (x : PrizeDisk) (n : Nat) (bs : List DiskBlock) :
     obtain ⟨y,m⟩ := b
     by_cases h : x = y
     · subst y
-      simp [pushRun,z,expandBlocks,List.replicate_add]
+      simp [pushRun,z,expandBlocks,run_append]
     · simp [pushRun,z,h,expandBlocks]
 
 theorem compact_expand (bs : List DiskBlock) :
