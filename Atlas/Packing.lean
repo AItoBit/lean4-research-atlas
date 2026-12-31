@@ -8185,4 +8185,127 @@ theorem optimal_input_iff (xs : List PrizeDisk) :
     have bound := global_frequency_minimum p
     omega
 
+def orderPenalty : CenterRows → Nat
+  | [] => 0
+  | r::gs => totalWeight gs (fun s => s.length - r.length) + orderPenalty gs
+
+theorem split_length (n : Nat) (gs : CenterRows) :
+    gs.flatten.length = totalWeight gs (fun r => min n r.length) +
+      totalWeight gs (fun r => r.length - n) := by
+  induction gs with
+  | nil => rfl
+  | cons r gs ih =>
+    unfold totalWeight at *
+    simp only [List.flatten_cons,List.length_append,List.foldr_cons]
+    omega
+
+theorem load_decomposition (gs : CenterRows) :
+    rowLoad gs = pairFloor gs + orderPenalty gs := by
+  induction gs with
+  | nil => rfl
+  | cons r gs ih =>
+    rw [rowLoad,pairFloor,orderPenalty,split_length r.length gs,ih]
+    omega
+
+theorem penalty_zero (gs : CenterRows) :
+    orderPenalty gs = 0 ↔ HeavyFirst gs := by
+  rw [← load_optimal_iff,load_decomposition]
+  omega
+
+theorem exact_replay_saving (xs : List PrizeDisk) :
+    (partitionCenters xs).2 = (partitionCenters (frequencyInput xs)).2 +
+      orderPenalty (partitionCenters xs).1 := by
+  have e := load_decomposition (partitionCenters xs).1
+  rw [exact_group_cost,← frequency_input_cost] at e
+  omega
+
+theorem penalty_swap (a b : List PrizeDisk) (gs : CenterRows) :
+    orderPenalty (a::b::gs) + a.length = orderPenalty (b::a::gs) + b.length := by
+  simp only [orderPenalty,totalWeight,List.foldr_cons]
+  omega
+
+theorem load_snoc (gs : CenterRows) (a : List PrizeDisk) :
+    rowLoad (gs ++ [a]) = rowLoad gs + (gs.length + 1) * a.length := by
+  induction gs with
+  | nil => simp [rowLoad]
+  | cons r gs ih =>
+    simp only [List.cons_append,rowLoad,List.flatten_append,List.flatten_cons,
+      List.flatten_nil,List.append_nil,List.length_append,List.length_cons,ih]
+    rw [Nat.succ_mul (gs.length + 1) a.length]
+    omega
+
+theorem reverse_load_sum (gs : CenterRows) :
+    rowLoad gs + rowLoad gs.reverse = (gs.length + 1) * gs.flatten.length := by
+  induction gs with
+  | nil => rfl
+  | cons a gs ih =>
+    rw [List.reverse_cons,load_snoc,rowLoad,List.length_cons,List.flatten_cons,
+      List.length_append,Nat.succ_mul (gs.length + 1),Nat.mul_add]
+    omega
+
+def oppositeInput (xs : List PrizeDisk) := (partitionCenters xs).1.flatten
+
+theorem opposite_perm (xs : List PrizeDisk) : (oppositeInput xs).Perm xs :=
+  partition_perm xs
+
+theorem opposite_rows (xs : List PrizeDisk) :
+    (partitionCenters (oppositeInput xs)).1 = (partitionCenters xs).1.reverse :=
+  rebuild_rows _ (partition_groups xs) (partition_filled xs)
+
+theorem opposite_budget (xs : List PrizeDisk) :
+    (partitionCenters xs).2 + (partitionCenters (oppositeInput xs)).2 +
+      2 * centerCount xs = (centerCount xs + 1) * xs.length := by
+  have eq := reverse_load_sum (partitionCenters xs).1
+  rw [← opposite_rows,exact_group_cost,exact_group_cost,
+    center_count_perm (opposite_perm xs),(partition_perm xs).length_eq] at eq
+  unfold centerCount at *
+  omega
+
+theorem paired_costs {xs ys : List PrizeDisk} (p : xs.Perm ys) :
+    (partitionCenters xs).2 + (partitionCenters (oppositeInput xs)).2 =
+      (partitionCenters ys).2 + (partitionCenters (oppositeInput ys)).2 := by
+  have a := opposite_budget xs
+  have b := opposite_budget ys
+  rw [center_count_perm p,p.length_eq] at a
+  omega
+
+def slowInput (xs : List PrizeDisk) := oppositeInput (frequencyInput xs)
+
+theorem slow_perm (xs : List PrizeDisk) : (slowInput xs).Perm xs :=
+  (opposite_perm _).trans (frequency_input_perm xs)
+
+theorem global_frequency_maximum {xs ys : List PrizeDisk} (p : xs.Perm ys) :
+    (partitionCenters ys).2 ≤ (partitionCenters (slowInput xs)).2 := by
+  have bound := global_frequency_minimum (p.trans (opposite_perm ys).symm)
+  have eq := paired_costs ((frequency_input_perm xs).trans p)
+  unfold slowInput
+  omega
+
+theorem worst_input_iff (xs : List PrizeDisk) :
+    (∀ ys, xs.Perm ys → (partitionCenters ys).2 ≤ (partitionCenters xs).2) ↔
+      HeavyFirst (partitionCenters xs).1.reverse := by
+  rw [← opposite_rows,← optimal_input_iff]
+  constructor
+  · intro worst ys p
+    have q := (opposite_perm xs).symm.trans p
+    have b := worst _ (q.trans (opposite_perm ys).symm)
+    have e := paired_costs q
+    omega
+  · intro best ys p
+    have b := best _ (((opposite_perm xs).trans p).trans (opposite_perm ys).symm)
+    have e := paired_costs p
+    omega
+
+theorem distance_to_worst (xs : List PrizeDisk) :
+    (partitionCenters (slowInput xs)).2 = (partitionCenters xs).2 +
+      orderPenalty (partitionCenters xs).1.reverse := by
+  have e := paired_costs (frequency_input_perm xs)
+  have a := exact_replay_saving (oppositeInput xs)
+  have b := frequency_input_cost (oppositeInput xs)
+  rw [center_count_perm (opposite_perm xs),(input_invariants (opposite_perm xs)).2] at b
+  rw [opposite_rows] at a
+  have c := frequency_input_cost xs
+  unfold slowInput
+  omega
+
 end Packing
