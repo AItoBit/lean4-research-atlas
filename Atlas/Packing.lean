@@ -5666,18 +5666,21 @@ theorem table_size (xs : List PrizeDisk) :
   have cap := (prize_choices _ _).mp (count_attained xs)
   have bound := fraction_upper cap.2
   rw [List.length_map] at bound
-  simp only [rewardTable,List.length_map,List.length_reverse,List.length_range,maxCount]
-  omega
+  have sz : (rewardTable xs).length = maxCount xs + 1 := by simp [rewardTable,maxCount]
+  exact ⟨sz,by rw [sz]; exact Nat.succ_le_succ bound⟩
 
 theorem table_head (xs : List PrizeDisk) :
     (rewardTable xs).headD (0,0) = (maxCount xs,fullReward xs) := by
-  simp only [rewardTable,List.range_succ,List.reverse_append,List.reverse_singleton,
+  simp only [rewardTable,List.range_succ,List.reverse_append,List.reverse_cons,List.reverse_nil,List.nil_append,
     List.singleton_append,List.map_cons]
   rfl
 
 theorem table_member {xs : List PrizeDisk} {k w : Nat} :
     (k,w) ∈ rewardTable xs ↔ k ≤ maxCount xs ∧ w = levelReward (prizeChoices xs) k := by
   simp [rewardTable,maxCount,eq_comm,Nat.lt_succ_iff]
+  constructor
+  · rintro ⟨a,le,rfl,eq⟩; exact ⟨le,eq⟩
+  · rintro ⟨le,eq⟩; exact ⟨k,le,rfl,eq⟩
 
 theorem table_realized {xs : List PrizeDisk} {k w : Nat} (h : (k,w) ∈ rewardTable xs) :
     ∃ ys ∈ prizeChoices xs, ys.length = k ∧ prize ys = w := by
