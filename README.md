@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact multiplicities of optimal selections by size | How do cross-size ties affect the number of bonus winners? |
+| Geometry | Exact winner counts across sizes at every integer bonus | How often can the set of winning sizes change? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -765,9 +765,15 @@ The function `countWinners` traverses the feasible selections once and returns f
 
 A count of zero marks an impossible size. For four legal corners with reward zero, all subsets are winners in their size class and the counts are 1, 4, 6, 4, 1. The theorem `count_member` identifies each count with the length of the filtered list of maximizers. The theorem `count_projection` recovers the original reward table by trimming unused slots, forgetting counts and reversing the rows.
 
+### Ties between different sizes
+
+For each attainable size k, all selections gain the same amount kd. Only the original winners at that size can become global winners. The function `bestFromCounts` ignores unattainable rows when computing the score. The function `bonusWinners` sums counts from all rows attaining it. These operations need only the five stored triples. The proof partitions the full list of winners by size and checks the contribution from each class.
+
+Four corners of zero reward have sixteen winners at bonus zero and one at bonus one. For a central disk worth ten and four unit corners, bonuses one, two and three produce one, two and one winners respectively. At the middle bonus a singleton ties a four-disk selection.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,609 nonblank lines and 1,317 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,725 nonblank lines and 1,323 theorem declarations including private lemmas.
 
 ```sh
 lake build
