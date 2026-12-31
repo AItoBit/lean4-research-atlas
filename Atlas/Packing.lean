@@ -6105,7 +6105,7 @@ theorem best_from_counts (xs : List PrizeDisk) (d : Nat) :
       exact List.mem_map.mpr ⟨ys.length,List.mem_range.mpr (by omega),rfl⟩
     have pos := (count_positive_iff mem).mpr (longest_bound hy)
     have bound := (spec (bestFromCounts (countWinners xs) d)).mp (Nat.le_refl _) _ mem
-    rw [activeScore,if_pos pos] at bound
+    rw [activeScore,if_pos (by exact pos)] at bound
     rw [eq]
     exact Nat.le_trans (Nat.add_le_add_right (level_upper hy) _) bound
 
@@ -6160,7 +6160,9 @@ theorem sum_sizes {α : Type} (rows : List (List α)) (n : Nat) :
       (rows.filter fun ys => decide (ys.length = k)).length) =
     (rows.filter fun ys => decide (ys.length < n)).length := by
   induction n with
-  | zero => simp [totalWeight]
+  | zero =>
+    rw [List.filter_eq_nil_iff.mpr (by intro ys _; simp)]
+    rfl
   | succ n ih =>
     rw [List.range_succ,weight_append,ih]
     simp only [totalWeight,List.foldr_cons,List.foldr_nil,Nat.add_zero]
@@ -6172,7 +6174,7 @@ theorem sum_sizes {α : Type} (rows : List (List α)) (n : Nat) :
       · simp [List.filter,lt,show a.length ≠ n by omega,show a.length < n+1 by omega]
         omega
       · by_cases eq : a.length = n
-        · simp [List.filter,eq,step]
+        · simp [List.filter,eq]; omega
         · simp [List.filter,lt,eq,show ¬a.length < n+1 by omega,step]
 
 def bonusWinners (t : TallyTable) (d : Nat) :=
