@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Second-cost cuts classified for all unequal parts of size at least two | How many cuts realize the second cost on the five-cycle? |
+| Graphs | Pentagon cost distribution and mean edit cost for every graph | Determine the variance over Boolean assignments. |
 
 ### A first joint project — certified packing search
 
@@ -631,9 +631,15 @@ def runnerNumber (a b : Nat) :=
   a == b || runnerNumber a b == (if min a b == 1 then 2 else 1)
 ```
 
+### The cost of a random cut
+
+For the five-cycle, fixing the first vertex removes the symmetry of swapping sides. The 16 representatives give costs 3, 5 and 7 with multiplicities 5, 6 and 5. Their weighted mean is 80/16 = 5.
+
+For any graph on n distinct vertices, pair the two choices for the first vertex while holding the others fixed. Every incident pair disagrees with the target cut exactly once across those choices. The remaining costs appear twice. Induction gives an average of n(n−1)/4 over all assignments, including constant ones. Lean proves the denominator-free identity in `mean_cost` and the arithmetic conversion in `pair_formula`.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,168 nonblank lines and 1,057 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,258 nonblank lines and 1,066 theorem declarations including private lemmas.
 
 ```sh
 lake build

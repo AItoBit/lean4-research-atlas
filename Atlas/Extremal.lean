@@ -2477,4 +2477,107 @@ theorem unequal_runner_unique_iff {a b : Nat} (ha : 0 < a) (hb : 0 < b) (ne : a 
     · exact eq
     · omega
 
+def fiveAtCost (n : Nat) := fiveAssignments.filter fun p =>
+  decide (edges (edits (subdivided 1) (anchoredFive p)) (List.range 5) = n)
+
+theorem five_histogram : (fiveAtCost 3).length = 5 ∧ (fiveAtCost 5).length = 6 ∧
+    (fiveAtCost 7).length = 5 ∧ fiveAssignments.Nodup := by decide
+
+theorem five_cost_spec (s : Nat → Bool) (n : Nat) :
+    encodeFive s ∈ fiveAtCost n ↔ edges (edits (subdivided 1) s) (List.range 5) = n := by
+  have full : ∀ p : Bool × Bool × Bool × Bool, p ∈ fiveAssignments := by
+    rintro ⟨a,b,c,d⟩
+    cases a <;> cases b <;> cases c <;> cases d <;> decide
+  rw [same_cost (anchored_rep s)]
+  simp [fiveAtCost,full]
+
+theorem five_support (s : Nat → Bool) :
+    edges (edits (subdivided 1) s) (List.range 5) ∈ [3,5,7] := by
+  rw [same_cost (anchored_rep s)]
+  generalize encodeFive s = p
+  obtain ⟨a,b,c,d⟩ := p
+  cases a <;> cases b <;> cases c <;> cases d <;> decide
+
+def paint (x : Nat) (b : Bool) (s : Nat → Bool) (y : Nat) :=
+  if y = x then b else s y
+
+def cutTotal (w : (Nat → Bool) → Nat) : List Nat → Nat
+  | [] => w (fun _ => false)
+  | x::xs => cutTotal (fun s => w (paint x false s) + w (paint x true s)) xs
+
+theorem total_add (w z : (Nat → Bool) → Nat) (xs : List Nat) :
+    cutTotal (fun s => w s + z s) xs = cutTotal w xs + cutTotal z xs := by
+  induction xs generalizing w z with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [cutTotal,cutTotal,cutTotal,← ih]
+    congr 1
+    funext s
+    omega
+
+theorem total_const (c : Nat) (xs : List Nat) :
+    cutTotal (fun _ => c) xs = 2^xs.length*c := by
+  induction xs generalizing c with
+  | nil => simp [cutTotal]
+  | cons x xs ih =>
+    rw [cutTotal,ih,List.length_cons,Nat.pow_succ,Nat.mul_assoc,Nat.two_mul]
+
+theorem row_pair (g : Graph) (s : Nat → Bool) (x : Nat) (xs : List Nat) (h : x ∉ xs) :
+    degree (edits g (paint x false s)) xs x +
+      degree (edits g (paint x true s)) xs x = xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons y ys ih =>
+    simp only [List.mem_cons,not_or] at h
+    specialize ih h.2
+    rw [degree_cons,degree_cons,List.length_cons]
+    have one : (edits g (paint x false s) x y).toNat +
+        (edits g (paint x true s) x y).toNat = 1 := by
+      cases hg : g x y <;> cases hs : s y <;>
+        simp [edits,cutGraph,paint,Ne.symm h.1,hg,hs]
+    omega
+
+theorem paint_outside (g : Graph) (s : Nat → Bool) (x : Nat) (b : Bool)
+    (xs : List Nat) (h : x ∉ xs) :
+    edges (edits g (paint x b s)) xs = edges (edits g s) xs := by
+  apply edges_congr
+  intro i hi j hj
+  have ni : i ≠ x := fun e => h (e ▸ hi)
+  have nj : j ≠ x := fun e => h (e ▸ hj)
+  simp [edits,cutGraph,paint,ni,nj]
+
+def pairCount : Nat → Nat
+  | 0 => 0
+  | n+1 => n + pairCount n
+
+theorem pair_formula (n : Nat) : 2 * pairCount n = n * (n-1) := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [pairCount,Nat.mul_add,ih,Nat.succ_sub_one,Nat.succ_mul,Nat.mul_sub,Nat.mul_one]
+    have : n ≤ n*n := by cases n with
+      | zero => exact Nat.le_refl _
+      | succ k => exact Nat.le_mul_of_pos_right _ (by omega)
+    rw [Nat.succ_mul n n]
+    omega
+
+theorem mean_cost (g : Graph) (vs : List Nat) (h : vs.Nodup) :
+    2 * cutTotal (fun s => edges (edits g s) vs) vs = 2^vs.length * pairCount vs.length := by
+  induction vs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨out,nd⟩ := List.nodup_cons.mp h
+    specialize ih nd
+    have split : (fun s => edges (edits g (paint x false s)) (x::xs) +
+        edges (edits g (paint x true s)) (x::xs)) =
+        (fun s => xs.length + (edges (edits g s) xs + edges (edits g s) xs)) := by
+      funext s
+      rw [edges,edges,paint_outside g s x false xs out,paint_outside g s x true xs out]
+      have := row_pair g s x xs out
+      omega
+    rw [cutTotal,split,total_add,total_const,total_add,List.length_cons,pairCount,
+        Nat.pow_succ,Nat.mul_two,Nat.add_mul,Nat.mul_add]
+    simp only [Nat.mul_add]
+    omega
+
 end Extremal
