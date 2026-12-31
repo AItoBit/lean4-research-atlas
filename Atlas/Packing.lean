@@ -8087,4 +8087,102 @@ theorem replay_value (xs : List PrizeDisk) (d : Nat) :
     bonusValue (frequencyInput xs) d = bonusValue xs d :=
   prize_invariant ((frequency_input_perm xs).map (bonus d))
 
+def rowSizes (gs : CenterRows) := gs.map List.length
+
+theorem row_pair_weight {gs hs : CenterRows} (p : (rowSizes gs).Perm (rowSizes hs))
+    (n : Nat) :
+    totalWeight gs (fun r => min n r.length) = totalWeight hs (fun r => min n r.length) := by
+  have aux (rs : CenterRows) :
+      totalWeight rs (fun r => min n r.length) = totalWeight (rowSizes rs) (min n) := by
+    induction rs with
+    | nil => rfl
+    | cons r rs ih =>
+      unfold rowSizes totalWeight at *
+      simp only [List.map_cons,List.foldr_cons,ih]
+  rw [aux,aux,weight_perm p]
+
+theorem isolate_center {r : List PrizeDisk} {gs : CenterRows} {a : PrizeDisk}
+    (ok : CenterGroups (r::gs)) (ha : a ∈ r) :
+    ((r::gs).flatten.filter (fun b => decide (diskKey a = diskKey b))) = r ∧
+    ((r::gs).flatten.filter (fun b => decide (diskKey a ≠ diskKey b))) = gs.flatten := by
+  obtain ⟨same,apart,_⟩ := ok
+  have yes : ∀ b ∈ r, diskKey a = diskKey b := same a ha
+  have no : ∀ b ∈ gs.flatten, diskKey a ≠ diskKey b := apart a ha
+  simp only [List.flatten_cons,List.filter_append]
+  constructor
+  · rw [List.filter_eq_self.mpr (by intro b hb; simp [yes b hb]),
+      List.filter_eq_nil_iff.mpr (by intro b hb; simp [no b hb]),List.append_nil]
+  · rw [List.filter_eq_nil_iff.mpr (by intro b hb; simp [yes b hb]),
+      List.filter_eq_self.mpr (by intro b hb; simp [no b hb]),List.nil_append]
+
+theorem rows_invariant {gs hs : CenterRows} (ok : CenterGroups gs) (full : FilledRows gs)
+    (ok' : CenterGroups hs) (full' : FilledRows hs) (p : gs.flatten.Perm hs.flatten) :
+    (rowSizes gs).Perm (rowSizes hs) ∧ pairFloor gs = pairFloor hs := by
+  induction gs generalizing hs with
+  | nil =>
+    cases hs with
+    | nil => exact ⟨List.Perm.refl _,rfl⟩
+    | cons s hs =>
+      have len := p.length_eq
+      simp only [List.flatten_nil,List.length_nil,List.flatten_cons,List.length_append] at len
+      have empty : s = [] := List.length_eq_zero_iff.mp (by omega)
+      exact False.elim (full' s (by simp) empty)
+  | cons r gs ih =>
+    have ne := full r (by simp)
+    obtain ⟨a,ha⟩ : ∃ a, a ∈ r := by
+      cases r with
+      | nil => exact False.elim (ne rfl)
+      | cons a rs => exact ⟨a,by simp⟩
+    have mem : a ∈ hs.flatten := p.mem_iff.mp (List.mem_flatten.mpr ⟨r,by simp,ha⟩)
+    obtain ⟨s,hsMem,hsa⟩ := List.mem_flatten.mp mem
+    obtain ⟨rest,q,_⟩ := expose_member hsMem
+    have moved := groups_move q ok'
+    have filled := filled_move q full'
+    have e := p.trans (flat_rows_perm q)
+    have first := e.filter (fun b => decide (diskKey a = diskKey b))
+    have tail := e.filter (fun b => decide (diskKey a ≠ diskKey b))
+    rw [(isolate_center ok ha).1,(isolate_center moved hsa).1] at first
+    rw [(isolate_center ok ha).2,(isolate_center moved hsa).2] at tail
+    obtain ⟨sizes,cost⟩ := ih ok.2.2 (fun t ht => full t (List.mem_cons_of_mem _ ht))
+      moved.2.2 (fun t ht => filled t (List.mem_cons_of_mem _ ht)) tail
+    constructor
+    · apply List.Perm.trans _ (q.symm.map List.length)
+      change (r.length :: rowSizes gs).Perm (s.length :: rowSizes rest)
+      rw [first.length_eq]
+      exact .cons _ sizes
+    · rw [pairFloor_perm q,pairFloor,pairFloor,first.length_eq,row_pair_weight sizes,cost]
+
+theorem input_invariants {xs ys : List PrizeDisk} (p : xs.Perm ys) :
+    (rowSizes (partitionCenters xs).1).Perm (rowSizes (partitionCenters ys).1) ∧
+    pairFloor (partitionCenters xs).1 = pairFloor (partitionCenters ys).1 :=
+  rows_invariant (partition_groups xs) (partition_filled xs)
+    (partition_groups ys) (partition_filled ys)
+    ((partition_perm xs).trans (p.trans (partition_perm ys).symm))
+
+theorem center_count_perm {xs ys : List PrizeDisk} (p : xs.Perm ys) :
+    centerCount xs = centerCount ys := by
+  simpa [rowSizes,centerCount] using (input_invariants p).1.length_eq
+
+theorem global_frequency_minimum {xs ys : List PrizeDisk} (p : xs.Perm ys) :
+    (partitionCenters (frequencyInput xs)).2 ≤ (partitionCenters ys).2 := by
+  have bound := pairFloor_lower (partitionCenters ys).1
+  rw [← (input_invariants p).2,← frequency_input_cost,exact_group_cost,
+    center_count_perm p] at bound
+  omega
+
+theorem optimal_input_iff (xs : List PrizeDisk) :
+    (∀ ys, xs.Perm ys → (partitionCenters xs).2 ≤ (partitionCenters ys).2) ↔
+      HeavyFirst (partitionCenters xs).1 := by
+  have eq := frequency_input_cost xs
+  have loadEq := exact_group_cost xs
+  rw [← load_optimal_iff]
+  constructor
+  · intro best
+    have a := best _ (frequency_input_perm xs).symm
+    have b := replay_improves xs
+    omega
+  · intro h ys p
+    have bound := global_frequency_minimum p
+    omega
+
 end Packing
