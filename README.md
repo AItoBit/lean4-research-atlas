@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | At most three distinct cross-size tie bonuses, attained by seven disks | Which triples of positive bonuses can occur? |
+| Geometry | Seven fixed positions realize every triple of positive integer tie bonuses | Are seven positions necessary? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -777,9 +777,15 @@ Count a bonus once when at least two different selection sizes attain the optimu
 
 For a sharp example, use the four legal corners with weight zero, (2,2) with weight six, (2,1) with weight three and (2,3) with weight two. The best original rewards at sizes one through four are 6, 5, 3 and 0. Bonuses 1, 2 and 3 give tied scores of 7, 9 and 12 respectively. The Lean proof checks the reward table and exhibits both winning sizes at each bonus.
 
+### Prescribing all three ties
+
+Fix any positive integers a < b < c. At the same positions as the sharp example, assign weight a+b+c to (2,2), c to (2,1), b to (2,3) and zero to the corners. The maximum original rewards for sizes one through four are a+b+c, b+c, c and zero. The successive losses are exactly a, b and c. For example, choosing 2, 5 and 11 gives weights 18, 11 and 5 at the three interior or edge centers.
+
+The proof of `prescribed_scores` computes the 26 feasible selections with symbolic weights. The theorem `prescribed_winners` certifies the two adjacent winning sizes at each designated bonus. Monotonicity then rules out any other cross-size ties, including at zero. The final statement `prescribed_ties` is an equivalence for every natural bonus.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,838 nonblank lines and 1,333 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,938 nonblank lines and 1,339 theorem declarations including private lemmas.
 
 ```sh
 lake build

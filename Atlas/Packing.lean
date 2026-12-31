@@ -6331,4 +6331,112 @@ theorem three_ties_attained :
     · rw [winning_size_table,three_break_rows]; exact ⟨3,by decide⟩
     · rw [winning_size_table,three_break_rows]; exact ⟨0,by decide⟩
 
+def scorePairs (xs : List PrizeDisk) : RewardTable :=
+  (prizeChoices xs).map fun ys => (ys.length,prize ys)
+
+theorem score_pairs_fold (xs : List PrizeDisk) :
+    scorePairs xs = foldCompatible (fun ys rows => (ys.length,prize ys)::rows) 4 xs [] [] := by
+  rw [compatible_choices,scorePairs]
+  generalize prizeChoices xs = rows
+  induction rows with
+  | nil => rfl
+  | cons a rows ih => rw [List.map_cons,List.foldr_cons,ih]
+
+theorem score_wins {xs : List PrizeDisk} {k w d : Nat}
+    (mem : (k,w) ∈ scorePairs xs)
+    (bound : ∀ r ∈ scorePairs xs, r.2 + r.1*d ≤ w + k*d) :
+    WinningSize xs d k := by
+  obtain ⟨ys,hy,e⟩ := List.mem_map.mp mem
+  change (ys.length,prize ys) = (k,w) at e
+  obtain ⟨rfl,rfl⟩ := Prod.mk.inj e
+  refine ⟨ys,hy,rfl,Nat.le_antisymm ?_ ?_⟩
+  · obtain ⟨sub,ok⟩ := (prize_choices _ _).mp hy
+    exact bonus_lower sub ok d
+  · obtain ⟨zs,sub,ok,_,eq⟩ := bonus_witness xs d
+    rw [eq]
+    exact bound (zs.length,prize zs) (List.mem_map.mpr
+      ⟨zs,(prize_choices _ _).mpr ⟨sub,ok⟩,rfl⟩)
+
+def prescribedDisks (a b c : Nat) : List PrizeDisk :=
+  (⟨(2,2),1,by decide⟩,a+b+c) :: (⟨(2,1),1,by decide⟩,c) ::
+  (⟨(2,3),1,by decide⟩,b) :: uniformCorners 0
+
+set_option maxRecDepth 8192 in
+set_option maxHeartbeats 1500000 in
+theorem prescribed_scores (a b c : Nat) :
+    scorePairs (prescribedDisks a b c) =
+      [(0,0),(1,0),(1,0),(2,0),(1,0),(2,0),(2,0),(3,0),
+       (1,0),(2,0),(2,0),(3,0),(2,0),(3,0),(3,0),(4,0),
+       (1,b),(2,b),(2,b),(3,b),(1,c),(2,c),(2,c),(3,c),(2,c+b),(1,a+b+c)] := by
+  rw [score_pairs_fold]
+  rfl
+
+theorem prescribed_bound {a b c d t : Nat} (bc : b ≤ c)
+    (one : a+b+c+d ≤ t) (two : c+b+2*d ≤ t)
+    (three : c+3*d ≤ t) (four : 4*d ≤ t) :
+    ∀ r ∈ scorePairs (prescribedDisks a b c), r.2 + r.1*d ≤ t := by
+  rw [prescribed_scores]
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
+  all_goals omega
+
+theorem prescribed_winners {a b c : Nat} (ab : a < b) (bc : b < c) :
+    let xs := prescribedDisks a b c
+    (WinningSize xs a 1 ∧ WinningSize xs a 2) ∧
+    (WinningSize xs b 2 ∧ WinningSize xs b 3) ∧
+    (WinningSize xs c 3 ∧ WinningSize xs c 4) := by
+  have one : (1,a+b+c) ∈ scorePairs (prescribedDisks a b c) := by
+    rw [prescribed_scores]; simp
+  have two : (2,c+b) ∈ scorePairs (prescribedDisks a b c) := by
+    rw [prescribed_scores]; simp
+  have three : (3,c) ∈ scorePairs (prescribedDisks a b c) := by
+    rw [prescribed_scores]; simp
+  have four : (4,0) ∈ scorePairs (prescribedDisks a b c) := by
+    rw [prescribed_scores]; simp
+  refine ⟨⟨score_wins one ?_,score_wins two ?_⟩,
+    ⟨score_wins two ?_,score_wins three ?_⟩,score_wins three ?_,score_wins four ?_⟩
+  all_goals apply prescribed_bound (Nat.le_of_lt bc) <;> omega
+
+theorem prescribed_ties {a b c : Nat} (pa : 0 < a) (ab : a < b) (bc : b < c) (d : Nat) :
+    SizeTie (prescribedDisks a b c) d ↔ d = a ∨ d = b ∨ d = c := by
+  obtain ⟨⟨a1,a2⟩,⟨b2,b3⟩,c3,c4⟩ := prescribed_winners ab bc
+  constructor
+  · rintro ⟨i,j,lt,wi,wj⟩
+    have cap := winning_size_cap wj
+    have pos : 0 < prize (prizeRepair (prescribedDisks a b c)) := by
+      have sub : [(⟨(2,2),1,by decide⟩,a+b+c)].Sublist (prescribedDisks a b c) :=
+        List.singleton_sublist.mpr (by simp [prescribedDisks])
+      have ok : prizeValid [(⟨(2,2),1,by decide⟩,a+b+c)] := by
+        change fractionValid [⟨(2,2),1,by decide⟩]
+        rw [← fraction_check_iff]
+        decide
+      have h := prize_optimal sub ok
+      change a+b+c+0 ≤ _ at h
+      omega
+    have floorI := positive_winning_size pos wi
+    by_cases da : d < a
+    · have := winning_size_mono da wj a1
+      omega
+    by_cases cd : c < d
+    · have := winning_size_mono cd c4 wi
+      omega
+    by_cases db : d < b
+    · have up := winning_size_mono db wj b2
+      by_cases ad : a < d
+      · have := winning_size_mono ad a2 wi
+        omega
+      · omega
+    by_cases bd : b < d
+    · have low := winning_size_mono bd b3 wi
+      by_cases dc : d < c
+      · have := winning_size_mono dc wj c3
+        omega
+      · omega
+    · omega
+  · rintro (rfl | rfl | rfl)
+    · exact ⟨1,2,by decide,a1,a2⟩
+    · exact ⟨2,3,by decide,b2,b3⟩
+    · exact ⟨3,4,by decide,c3,c4⟩
+
 end Packing
