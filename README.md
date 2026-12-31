@@ -236,9 +236,19 @@ import Atlas.Packing
 #eval (List.range 5).map fun n => (Packing.optima n).length
 ```
 
+### Counting with a moving boundary
+
+Packing.sweep_count_eq proves that sweepCount n returns the length of optima n for every n. A tile in row i has first coordinate at most 2i+2. Points with first coordinate at least 2i+4 cannot block this tile or any remaining tile in descending row order. The sweep drops these points and sums continuation counts without building the complete list of solutions. It still explores separate branches that reach the same boundary. No asymptotic runtime improvement is claimed.
+
+```lean
+import Atlas.Packing
+#eval (List.range 5).map Packing.sweepCount
+-- [1, 4, 79, 3600, 281571]
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,978 nonblank lines and 600 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,108 nonblank lines and 614 theorem declarations including private lemmas.
 
 ```sh
 lake build

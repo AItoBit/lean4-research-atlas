@@ -612,4 +612,156 @@ set_option maxRecDepth 8192 in
 set_option maxHeartbeats 1500000 in
 theorem count_five : (optima 2).length = 79 := by decide +kernel
 
+def nearRow (i : Nat) (ps : List Point) :=
+  ps.filter fun p => decide (p.1 ≤ 2*(i:Int)+3)
+
+theorem nearRow_nested {i j : Nat} (h : i ≤ j) (ps : List Point) :
+    nearRow i (nearRow j ps) = nearRow i ps := by
+  unfold nearRow
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro p _
+  apply Bool.eq_iff_iff.mpr; simp only [Bool.and_eq_true,decide_eq_true_eq]
+  omega
+
+theorem nearRow_cons {i j : Nat} (h : i ≤ j) (p : Point) (ps : List Point) :
+    nearRow i (p :: nearRow j ps) = nearRow i (p :: ps) := by
+  have eq := nearRow_nested h ps
+  unfold nearRow at *
+  simp only [List.filter_cons,eq]
+
+theorem far_safe {c : Nat × Nat} {p q : Point} (hp : p ∈ options c)
+    (hq : 2*(c.1:Int)+3 < q.1) : separated 1 p q := by
+  obtain ⟨lo,_,eq⟩ := (options_spec _ _).mp hp
+  have x := congrArg Prod.fst eq
+  simp only [tile] at x
+  exact (unit_gap p q).mpr (Or.inl (by omega))
+
+def allowed (s : Int) (ps : List Point) (p : Point) :=
+  inside s 1 p && ps.all (fun q => decide ((2*1:Int)^2 ≤ sqDist p q))
+
+theorem allowed_near (s : Int) (ps : List Point) {c : Nat × Nat} {p : Point}
+    (hp : p ∈ options c) :
+    allowed s (nearRow c.1 ps) p = allowed s ps p := by
+  apply Bool.eq_iff_iff.mpr; simp only [allowed,Bool.and_eq_true,List.all_eq_true,
+    nearRow,List.mem_filter,decide_eq_true_eq]
+  constructor
+  · rintro ⟨b,h⟩
+    refine ⟨b,?_⟩
+    intro q hq
+    by_cases close : q.1 ≤ 2*(c.1:Int)+3
+    · exact h q ⟨hq,close⟩
+    · exact far_safe hp (by omega)
+  · exact fun ⟨b,h⟩ => ⟨b,fun q hq => h q hq.1⟩
+
+def totalWeight {α : Type} (ls : List α) (w : α → Nat) :=
+  ls.foldr (fun a n => w a + n) 0
+
+theorem weight_append {α : Type} (xs ys : List α) (w : α → Nat) :
+    totalWeight (xs ++ ys) w = totalWeight xs w + totalWeight ys w := by
+  induction xs with
+  | nil => simp [totalWeight]
+  | cons a xs ih =>
+    unfold totalWeight at *
+    simp only [List.cons_append,List.foldr_cons,ih,Nat.add_assoc]
+
+theorem weight_flat {α β : Type} (xs : List α) (f : α → List β) (w : β → Nat) :
+    totalWeight (xs.flatMap f) w = totalWeight xs (fun a => totalWeight (f a) w) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    rw [List.flatMap_cons,weight_append,ih]
+    rfl
+
+theorem weight_map {α β : Type} (xs : List α) (f : α → β) (w : β → Nat) :
+    totalWeight (xs.map f) w = totalWeight xs (fun a => w (f a)) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    unfold totalWeight at *
+    simp only [List.map_cons,List.foldr_cons,ih]
+
+theorem weight_one {α : Type} (xs : List α) :
+    totalWeight xs (fun _ => 1) = xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    unfold totalWeight at *
+    simp only [List.foldr_cons,List.length_cons,ih]; omega
+
+def LocalWeight (i : Nat) (w : List Point → Nat) : Prop :=
+  ∀ ps, w (nearRow i ps) = w ps
+
+theorem local_mono {i j : Nat} {w : List Point → Nat}
+    (hw : LocalWeight i w) (h : i ≤ j) : LocalWeight j w := by
+  intro ps
+  exact (hw _).symm.trans (by rw [nearRow_nested h,hw ps])
+
+def advance (s : Int) (c : Nat × Nat) (w : List Point → Nat) (ps : List Point) :=
+  totalWeight (extendTile s c (nearRow c.1 ps)) w
+
+theorem advance_exact (s : Int) (c : Nat × Nat) {w : List Point → Nat}
+    (hw : LocalWeight c.1 w) (ps : List Point) :
+    advance s c w ps = totalWeight (extendTile s c ps) w := by
+  change totalWeight (((options c).filter (allowed s (nearRow c.1 ps))).map
+    (fun p => p :: nearRow c.1 ps)) w =
+    totalWeight (((options c).filter (allowed s ps)).map (fun p => p :: ps)) w
+  rw [weight_map,weight_map,List.filter_congr (fun _ hp => allowed_near s ps hp)]
+  congr 1
+  funext p
+  exact (hw _).symm.trans (by rw [nearRow_cons (Nat.le_refl _),hw])
+
+theorem advance_local (s : Int) (c : Nat × Nat) (w : List Point → Nat) :
+    LocalWeight c.1 (advance s c w) := by
+  intro ps
+  unfold advance
+  rw [nearRow_nested (Nat.le_refl _)]
+
+def orderedRows (cs : List (Nat × Nat)) :=
+  cs.Pairwise fun a b => a.1 ≤ b.1
+
+theorem cells_ordered (n : Nat) : orderedRows (cells (List.range n) n) := by
+  apply List.pairwise_flatMap.mpr
+  constructor
+  · intro i _
+    apply List.pairwise_map.mpr
+    exact (List.nodup_range (n:=n)).imp (fun _ => Nat.le_refl i)
+  · suffices h : (List.range n).Pairwise (· ≤ ·) by
+      apply h.imp
+      intro i j le a ha b hb
+      obtain ⟨_,_,rfl⟩ := List.mem_map.mp ha
+      obtain ⟨_,_,rfl⟩ := List.mem_map.mp hb
+      exact le
+    induction n with
+    | zero => simp
+    | succ k ih =>
+      rw [List.range_succ,List.pairwise_append]
+      refine ⟨ih,by simp,?_⟩
+      intro i hi j hj
+      simp only [List.mem_range] at hi
+      simp only [List.mem_singleton] at hj
+      omega
+
+def sweep (s : Int) (cs : List (Nat × Nat)) (w : List Point → Nat) :=
+  cs.foldl (fun f c => advance s c f) w
+
+theorem sweep_exact (s : Int) (cs : List (Nat × Nat)) (order : orderedRows cs)
+    (w : List Point → Nat) (hw : ∀ c ∈ cs, LocalWeight c.1 w) :
+    sweep s cs w [] = totalWeight (enumerateTiles s cs) w := by
+  induction cs generalizing w with
+  | nil => simp [sweep,enumerateTiles,totalWeight]
+  | cons c cs ih =>
+    obtain ⟨le,tail⟩ := List.pairwise_cons.mp order
+    change sweep s cs (advance s c w) [] = _
+    rw [ih tail _ (fun d hd => local_mono (advance_local _ _ _) (le d hd)),
+      enumerateTiles,weight_flat]
+    exact congrArg (totalWeight _) (funext (advance_exact s c (hw c (by simp))))
+
+def sweepCount (n : Nat) :=
+  sweep (2*(n:Int)+1) (cells (List.range n) n) (fun _ => 1) []
+
+theorem sweep_count_eq (n : Nat) : sweepCount n = (optima n).length := by
+  unfold sweepCount optima
+  rw [sweep_exact _ _ (cells_ordered n) _ (fun _ _ _ => rfl),weight_one]
+
 end Packing
