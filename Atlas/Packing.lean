@@ -7719,4 +7719,130 @@ theorem pipeline_value (xs : List PrizeDisk) (d : Nat) :
   simp only [centerPipeline,groupedScan_exact _ (partition_groups xs),elite_value]
   exact prize_invariant ((partition_perm xs).map (bonus d))
 
+def FilledRows (gs : CenterRows) : Prop := ∀ row ∈ gs, row ≠ []
+
+theorem place_filled (a : PrizeDisk) (gs : CenterRows) (h : FilledRows gs) :
+    FilledRows (placeDisk a gs).1 := by
+  induction gs with
+  | nil => simp [placeDisk,FilledRows]
+  | cons row gs ih =>
+    have rest : FilledRows gs := fun r hr => h r (List.mem_cons_of_mem _ hr)
+    cases row with
+    | nil => exact False.elim (h [] (by simp) rfl)
+    | cons x xs =>
+      rw [placeDisk]
+      split
+      · simpa [FilledRows] using rest
+      · simpa [FilledRows] using ih rest
+
+theorem partition_filled (xs : List PrizeDisk) : FilledRows (partitionCenters xs).1 := by
+  induction xs with
+  | nil => simp [partitionCenters,FilledRows]
+  | cons a xs ih => exact place_filled a _ ih
+
+theorem place_profile (a : PrizeDisk) (gs : CenterRows) (h : FilledRows gs) :
+    ((placeDisk a gs).1.length = gs.length + 1 ∧ (placeDisk a gs).2 = gs.length) ∨
+    ((placeDisk a gs).1.length = gs.length ∧ 1 ≤ (placeDisk a gs).2 ∧
+      (placeDisk a gs).2 ≤ gs.length) := by
+  induction gs with
+  | nil => simp [placeDisk]
+  | cons row gs ih =>
+    have rest : FilledRows gs := fun r hr => h r (List.mem_cons_of_mem _ hr)
+    specialize ih rest
+    cases row with
+    | nil => exact False.elim (h [] (by simp) rfl)
+    | cons x xs =>
+      rw [placeDisk]
+      split
+      · exact Or.inr ⟨rfl,Nat.le_refl _,Nat.succ_le_succ (Nat.zero_le _)⟩
+      · simp only [List.length_cons]
+        rcases ih with ⟨more,cost⟩ | ⟨same,pos,cap⟩
+        · exact Or.inl ⟨congrArg Nat.succ more,congrArg Nat.succ cost⟩
+        · exact Or.inr ⟨congrArg Nat.succ same,Nat.succ_le_succ (Nat.zero_le _),
+            Nat.succ_le_succ cap⟩
+
+theorem place_fresh (a : PrizeDisk) (gs : CenterRows) (h : FilledRows gs)
+    (fresh : diskKey a ∉ gs.flatten.map diskKey) :
+    (placeDisk a gs).1.length = gs.length + 1 ∧ (placeDisk a gs).2 = gs.length := by
+  induction gs with
+  | nil => simp [placeDisk]
+  | cons row gs ih =>
+    have rest : FilledRows gs := fun r hr => h r (List.mem_cons_of_mem _ hr)
+    cases row with
+    | nil => exact False.elim (h [] (by simp) rfl)
+    | cons x xs =>
+      simp only [List.flatten_cons,List.map_append,List.map_cons,List.mem_append,
+        List.mem_cons,not_or] at fresh
+      obtain ⟨len,cost⟩ := ih rest fresh.2
+      simp [placeDisk,fresh.1.1,len,cost]
+
+def centerCount (xs : List PrizeDisk) := (partitionCenters xs).1.length
+
+theorem distinct_center_count (xs : List PrizeDisk) (nd : (xs.map diskKey).Nodup) :
+    centerCount xs = xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    have absent := mt ((partition_perm xs).map diskKey).mem_iff.mp fresh
+    have step := (place_fresh a _ (partition_filled xs) absent).1
+    change (placeDisk a (partitionCenters xs).1).1.length = xs.length + 1
+    exact step.trans (congrArg Nat.succ (ih tail))
+
+def openingCost : Nat → Nat
+  | 0 => 0
+  | k+1 => openingCost k + k
+
+theorem opening_twice (k : Nat) : 2 * openingCost k + k = k*k := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    rw [openingCost,Nat.succ_mul k (k+1),Nat.mul_succ k k]
+    omega
+
+theorem partition_budget (xs : List PrizeDisk) :
+    ∃ r : Nat, xs.length = centerCount xs + r ∧
+      openingCost (centerCount xs) + r ≤ (partitionCenters xs).2 ∧
+      (partitionCenters xs).2 ≤ openingCost (centerCount xs) + r * centerCount xs := by
+  induction xs with
+  | nil => exact ⟨0,rfl,Nat.le_refl _,Nat.le_refl _⟩
+  | cons a xs ih =>
+    obtain ⟨r,len,lo,hi⟩ := ih
+    unfold centerCount at *
+    simp only [partitionCenters,List.length_cons]
+    rcases place_profile a _ (partition_filled xs) with ⟨grow,cost⟩ | ⟨same,pos,cap⟩
+    · refine ⟨r,?_⟩
+      rw [grow,cost,openingCost,Nat.mul_succ]
+      omega
+    · refine ⟨r+1,?_⟩
+      rw [same,Nat.succ_mul]
+      omega
+
+theorem center_sensitive_cost (xs : List PrizeDisk) :
+    openingCost (centerCount xs) + (xs.length - centerCount xs) ≤ (partitionCenters xs).2 ∧
+    (partitionCenters xs).2 ≤ openingCost (centerCount xs) +
+      (xs.length - centerCount xs) * centerCount xs := by
+  obtain ⟨r,len,lo,hi⟩ := partition_budget xs
+  rw [show xs.length - centerCount xs = r by omega]
+  exact ⟨lo,hi⟩
+
+theorem distinct_worst_case (xs : List PrizeDisk) (nd : (xs.map diskKey).Nodup) :
+    2 * (partitionCenters xs).2 + xs.length = xs.length * xs.length := by
+  have bounds := center_sensitive_cost xs
+  rw [distinct_center_count xs nd,Nat.sub_self,Nat.zero_mul] at bounds
+  have eq := opening_twice xs.length
+  omega
+
+theorem single_center_cost (xs : List PrizeDisk) (h : centerCount xs = 1) :
+    (partitionCenters xs).2 = xs.length - 1 := by
+  have bounds := center_sensitive_cost xs
+  rw [h,Nat.mul_one,show openingCost 1 = 0 by rfl] at bounds
+  omega
+
+theorem cost_endpoints :
+    let a : PrizeDisk := (⟨(1,1),1,by decide⟩,1)
+    let b : PrizeDisk := (⟨(3,3),1,by decide⟩,1)
+    centerCount [a,a,b,a] = 2 ∧ (partitionCenters [a,a,b,a]).2 = 3 ∧
+    centerCount [b,b,b,a] = 2 ∧ (partitionCenters [b,b,b,a]).2 = 5 := by decide
+
 end Packing

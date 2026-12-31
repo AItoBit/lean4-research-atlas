@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Certified grouping and filtering of arbitrary records | When is the grouping bound tight? |
+| Geometry | Comparison bounds depend on occupied centers | Which row order minimizes repeated searches? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -847,9 +847,15 @@ The function `centerPipeline` accepts arbitrary records. Working from right to l
 
 For n inputs, `pipeline_counts` bounds center equality tests by n(n−1)/2 and gives exactly 2n reward comparisons. For example, 100 records require at most 4,950 center tests followed by 200 reward comparisons. These counts exclude the arithmetic cost of reducing coordinates and the search for optimal selections. Grouping may reorder the records. Theorems `pipeline_value` and `pipeline_winners` preserve the optimal value and number of winning selections for every natural bonus.
 
+### How duplicates affect grouping cost
+
+Let n count input records and g count occupied center rows. The first visits cost T = g(g−1)/2 equality tests in total. The remaining n−g visits each cost at least one test and at most g. Thus `center_sensitive_cost` places the grouping counter between T + (n−g) and T + (n−g)g. For 100 records at three centers this gives 100 to 294 center comparisons, followed by 200 reward comparisons.
+
+The quadratic grouping bound is attained when all reduced centers are distinct. With one occupied center the exact cost is n−1. For a smaller example, write A and B for different centers. The algorithm reads from the right. On A,A,B,A both repeated visits find the first row and the total is three tests. On B,B,B,A both find the second row and the total is five. The theorem `cost_endpoints` checks both executions.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,061 nonblank lines and 1,456 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,173 nonblank lines and 1,467 theorem declarations including private lemmas.
 
 ```sh
 lake build
