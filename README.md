@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Associative merging preserves optimal counts across ordered partitions | Which reorderings preserve the count? |
+| Geometry | Optimal counts are invariant under all input permutations | Can we compress mixed rewards at one location? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -811,9 +811,15 @@ Suppose one chunk ends with two copies of A and the next begins with three more.
 
 Theorem `tree_winners` allows chunks to be summarized independently and joined in any binary grouping that preserves their order. Count winners on the merged summary. For two chunks each holding one copy of the same positive-reward disk, each chunk has one local winner, yet the combined input has two optimal singletons. Multiplying the local counts would give the wrong answer.
 
+### When order stops mattering
+
+The compressed sequence can change when the input is reordered. The number of optimal selections stays fixed. Theorem `winners_permutation` requires only a permutation of the expanded records, allowing both changes of order and changes of block boundaries. For example, (A, 2), (B, 1), (A, 3) and (A, 5), (B, 1) have equal winner counts for every natural bonus.
+
+The underlying theorem `block_sum_permutation` works with any valid starting prefix, any remaining capacity and any score unchanged by permuting the selected records. A score that rewards the first selected disk differently from the last falls outside this hypothesis. The proof does not claim that a tie-breaking algorithm returns the same representative.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,512 nonblank lines and 1,395 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,607 nonblank lines and 1,403 theorem declarations including private lemmas.
 
 ```sh
 lake build

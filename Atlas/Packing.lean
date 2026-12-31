@@ -7091,4 +7091,109 @@ theorem tree_winners (t : RunTree) (d : Nat) :
   rw [t.correct]
   exact compact_winners _ _
 
+def checkedSum (w : List PrizeDisk → Nat) (k : Nat) (xs pre : List PrizeDisk) :=
+  if passesPacking pre then selectionSum w k xs pre else 0
+
+theorem checked_valid (w : List PrizeDisk → Nat) (k : Nat) (xs pre : List PrizeDisk)
+    (ok : prizeValid pre) : checkedSum w k xs pre = selectionSum w k xs pre := by
+  simp [checkedSum,(passes_iff pre).mpr ok]
+
+theorem checked_cons (w : List PrizeDisk → Nat) (k : Nat) (x : PrizeDisk)
+    (xs pre : List PrizeDisk) :
+    checkedSum w (k+1) (x::xs) pre =
+      checkedSum w (k+1) xs pre + checkedSum w k xs (pre ++ [x]) := by
+  by_cases ok : prizeValid pre
+  · rw [checked_valid _ _ _ _ ok,checked_valid _ _ _ _ ok,sum_cons_step]
+    have e : canExtend pre x = passesPacking (pre ++ [x]) :=
+      Bool.eq_iff_iff.mpr ((extend_iff ok x).trans (passes_iff _).symm)
+    rw [e,checkedSum]
+  · have bad : ¬ prizeValid (pre ++ [x]) := fun h =>
+      ok (fraction_sublist h ((List.sublist_append_left pre [x]).map Prod.fst))
+    simp [checkedSum,passes_iff,ok,bad]
+
+def SymmetricScore (w : List PrizeDisk → Nat) :=
+  ∀ {a b : List PrizeDisk}, a.Perm b → w a = w b
+
+theorem checked_prefix {w : List PrizeDisk → Nat} (symm : SymmetricScore w)
+    (k : Nat) (xs : List PrizeDisk) {a b : List PrizeDisk} (p : a.Perm b) :
+    checkedSum w k xs a = checkedSum w k xs b := by
+  have eq : prizeValid a ↔ prizeValid b := ⟨prize_reorder p,prize_reorder p.symm⟩
+  induction xs generalizing k a b with
+  | nil => cases k <;> simp [checkedSum,selectionSum,foldCompatible,symm p,
+      show passesPacking a = passesPacking b from Bool.eq_iff_iff.mpr
+        ((passes_iff a).trans (eq.trans (passes_iff b).symm))]
+  | cons x xs ih =>
+    cases k with
+    | zero => simp [checkedSum,selectionSum,foldCompatible,symm p,
+      show passesPacking a = passesPacking b from Bool.eq_iff_iff.mpr
+        ((passes_iff a).trans (eq.trans (passes_iff b).symm))]
+    | succ k =>
+      rw [checked_cons,checked_cons,ih _ p eq]
+      have q := p.append_right [x]
+      exact congrArg (_ + ·) (ih k q ⟨prize_reorder q,prize_reorder q.symm⟩)
+
+theorem checked_swap {w : List PrizeDisk → Nat} (symm : SymmetricScore w)
+    (k : Nat) (x y : PrizeDisk) (xs pre : List PrizeDisk) :
+    checkedSum w k (y::x::xs) pre = checkedSum w k (x::y::xs) pre := by
+  cases k with
+  | zero => simp [checkedSum,selectionSum,foldCompatible]
+  | succ k =>
+    cases k with
+    | zero =>
+      simp only [checked_cons]
+      simp only [checkedSum,selectionSum,foldCompatible]
+      omega
+    | succ k =>
+      have q : ((pre ++ [y]) ++ [x]).Perm ((pre ++ [x]) ++ [y]) := by
+        simp only [List.append_assoc,List.cons_append,List.nil_append]
+        exact (List.Perm.swap x y []).append_left pre
+      simp only [checked_cons]
+      rw [checked_prefix symm k xs q]
+      omega
+
+theorem checked_permutation {w : List PrizeDisk → Nat} (symm : SymmetricScore w)
+    {xs ys : List PrizeDisk} (p : xs.Perm ys) (k : Nat) (pre : List PrizeDisk) :
+    checkedSum w k xs pre = checkedSum w k ys pre := by
+  induction p generalizing k pre with
+  | nil => rfl
+  | cons x p ih =>
+    cases k with
+    | zero => simp [checkedSum,selectionSum,foldCompatible]
+    | succ k => rw [checked_cons,checked_cons,ih,ih k]
+  | swap x y xs => exact checked_swap symm _ _ _ _ _
+  | trans p q ih jh => exact (ih k pre).trans (jh k pre)
+
+theorem block_sum_permutation {w : List PrizeDisk → Nat} (symm : SymmetricScore w)
+    {a b : Runs} (p : (expandBlocks a).Perm (expandBlocks b)) (k : Nat)
+    (pre : List PrizeDisk) (ok : prizeValid pre) :
+    blockSum w k a pre = blockSum w k b pre := by
+  rw [block_sum_exact _ _ _ _ ok,block_sum_exact _ _ _ _ ok,
+    ← checked_valid _ _ _ _ ok,← checked_valid _ _ _ _ ok]
+  exact checked_permutation symm p k pre
+
+theorem winners_permutation {a b : Runs} (p : (expandBlocks a).Perm (expandBlocks b))
+    (d : Nat) : blockWinners a d = blockWinners b d := by
+  have eq : bonusValue (expandBlocks a) d = bonusValue (expandBlocks b) d :=
+    prize_invariant (p.map (bonus d))
+  unfold blockWinners
+  simp only [support_value,eq]
+  apply block_sum_permutation _ p
+  · simp [prizeValid,fractionValid]
+  · intro xs ys h
+    simp only [prize_move h,h.length_eq]
+
+theorem block_reordering {a b : Runs} (p : a.Perm b) (d : Nat) :
+    blockWinners a d = blockWinners b d := by
+  apply winners_permutation
+  induction p with
+  | nil => exact List.Perm.refl _
+  | cons x p ih => exact ih.append_left (List.replicate x.2 x.1)
+  | swap x y xs =>
+    let u := List.replicate y.2 y.1
+    let v := List.replicate x.2 x.1
+    change (u ++ (v ++ expandBlocks xs)).Perm (v ++ (u ++ expandBlocks xs))
+    rw [← List.append_assoc,← List.append_assoc]
+    exact List.perm_append_comm.append_right _
+  | trans p q ih jh => exact ih.trans jh
+
 end Packing
