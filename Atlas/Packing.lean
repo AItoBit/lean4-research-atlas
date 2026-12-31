@@ -9908,7 +9908,7 @@ theorem load_denominator (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) (t : Nat) :
     (Nat.sub_add_cancel (opening_bound ns pos f)).symm
   change f ∣ t * frequencyTotal ns ↔ f ∣ t * profileMass f ns
   rw [e,Nat.mul_add,Nat.mul_left_comm t f]
-  exact (Nat.dvd_add_iff_left (Nat.dvd_mul_right f (t * ns.length))).symm
+  exact Nat.dvd_add_iff_left (Nat.dvd_mul_right f (t * ns.length))
 
 theorem load_denominator_at (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n)
     (t d : Nat) (hd : 0 < d) (dvd : profileDen ns ∣ d) :
@@ -9951,6 +9951,22 @@ theorem least_integral_multiplier (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) :
   have h : 0 < (exactMean ns).2 := lowest_positive _ _ (reduced_fraction ns pos).1
   exact ⟨h,(replicate_integral ns pos _ h).mpr (Nat.dvd_refl _),
     fun k hk e => Nat.le_of_dvd hk ((replicate_integral ns pos k hk).mp e)⟩
+
+theorem replication_formula (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n)
+    (k : Nat) (hk : 0 < k) :
+    let q := (exactMean ns).2
+    (exactMean (replicateProfile k ns)).2 = q / Nat.gcd k q := by
+  let q := (exactMean ns).2
+  have hq : 0 < q := lowest_positive (reducedNumerator ns) _ (reduced_fraction ns pos).1
+  apply Nat.dvd_antisymm
+  · apply (replicate_denominator ns pos k hk _).mpr
+    exact ⟨(lowestTerms k q).1,by
+      change (lowestTerms k q).2 * k = q * (lowestTerms k q).1
+      rw [Nat.mul_comm,← lowest_cross,Nat.mul_comm]⟩
+  · have h := (replicate_denominator ns pos k hk _).mp (Nat.dvd_refl _)
+    obtain ⟨p,hp⟩ := h
+    apply lowest_divides k q p _ hq
+    rw [Nat.mul_comm p,← hp,Nat.mul_comm]
 
 theorem replicate_example :
     exactMean [2,1,1] = (14,3) ∧ exactMean (replicateProfile 2 [2,1,1]) = (37,3) ∧
