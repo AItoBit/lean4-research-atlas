@@ -4169,7 +4169,7 @@ theorem shrink_minimal {xs ps : List FractionCenter} (h : SmallConflict xs ps) :
   match xs with
   | [] => exact False.elim (bad (by simp [fractionValid]))
   | [p] =>
-    rw [shrinkConflict]
+    change MinimalConflict [p] ps
     apply single_minimal (List.singleton_sublist.mp sub)
     intro ok
     exact bad (by simp [fractionValid,ok])
@@ -4189,7 +4189,7 @@ theorem shrink_minimal {xs ps : List FractionCenter} (h : SmallConflict xs ps) :
           | nil =>
             simp at mem
             rcases mem with rfl | rfl <;> simp [fractionValid,hp,hq]
-          | cons => simp at lt
+          | cons => simp at lt; omega
       · exact single_minimal (sub.subset (by simp)) (by assumption)
     · exact single_minimal (sub.subset (by simp)) (by assumption)
   | _::_::_::_ => simp at sz
@@ -4208,6 +4208,6 @@ theorem minimal_diagnosis {ps xs : List FractionCenter}
 
 theorem minimal_clear (ps : List FractionCenter) :
     minimalDiagnosis ps = none ↔ fractionValid ps := by
-  rw [minimalDiagnosis,Option.map_eq_none_iff,diagnose,local_clear,five_prefix_iff]
+  rw [minimalDiagnosis,Option.map_eq_none',diagnose,local_clear,five_prefix_iff]
 
 end Packing
