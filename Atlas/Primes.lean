@@ -3570,4 +3570,176 @@ theorem wrong_bit_example :
     markLayers [[2]] [4] = [] ∧
     strictReduce 7 [[2]] [4] [⟨7,0,[true]⟩] = none := by decide
 
+def strikes (x p : Nat) := decide (p*p ≤ x ∧ x % p = 0)
+
+def witnessFor (ps : List Nat) (x : Nat) := ps.find? (strikes x)
+
+def acceptsWitness (ps : List Nat) (x : Nat) : Option Nat → Bool
+  | none => survivesBlock ps x
+  | some p => ps.contains p && strikes x p
+
+theorem no_strike (ps : List Nat) (x : Nat) :
+    witnessFor ps x = none ↔ survivesBlock ps x = true := by
+  rw [witnessFor,List.find?_eq_none,survivesBlock,List.all_eq_true]
+  apply forall_congr'
+  intro p
+  apply forall_congr'
+  intro _
+  simp only [strikes,decide_eq_true_eq]
+  omega
+
+theorem strike_rejects {ps : List Nat} {x p : Nat} (mem : p ∈ ps)
+    (hit : strikes x p = true) : survivesBlock ps x = false := by
+  apply Bool.eq_false_iff.mpr
+  intro ok
+  have none := (no_strike ps x).mpr ok
+  exact List.find?_eq_none.mp none p mem hit
+
+theorem witness_complete (ps : List Nat) (x : Nat) :
+    acceptsWitness ps x (witnessFor ps x) = true := by
+  cases h : witnessFor ps x with
+  | none => exact (no_strike ps x).mp h
+  | some p =>
+    rw [acceptsWitness,Bool.and_eq_true,List.contains_iff_mem]
+    exact ⟨List.mem_of_find?_eq_some h,List.find?_some h⟩
+
+theorem witness_sound {ps : List Nat} {x : Nat} {w : Option Nat}
+    (valid : acceptsWitness ps x w = true) :
+    w.isNone = survivesBlock ps x := by
+  cases w with
+  | none => exact valid.symm
+  | some p =>
+    rw [acceptsWitness,Bool.and_eq_true,List.contains_iff_mem] at valid
+    exact (strike_rejects valid.1 valid.2).symm
+
+theorem witness_factor {ps : List Nat} {x p : Nat} (pr : AllPrime ps)
+    (valid : acceptsWitness ps x (some p) = true) : Factor x p := by
+  rw [acceptsWitness,Bool.and_eq_true,List.contains_iff_mem,strikes,decide_eq_true_eq] at valid
+  have lo := ((prime_iff p).mp (pr p valid.1)).1
+  exact ⟨lo,square_below lo valid.2.1,valid.2.2⟩
+
+def verifyRow (ps : List Nat) : List Nat → List (Option Nat) → Bool
+  | [], [] => true
+  | x :: xs, w :: ws => acceptsWitness ps x w && verifyRow ps xs ws
+  | _, _ => false
+
+theorem row_complete (ps xs : List Nat) :
+    verifyRow ps xs (xs.map (witnessFor ps)) = true := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => simp only [List.map_cons,verifyRow,witness_complete,ih,Bool.and_self]
+
+theorem row_mask {ps xs : List Nat} {ws : List (Option Nat)}
+    (ok : verifyRow ps xs ws = true) :
+    ws.map Option.isNone = maskFor ps xs := by
+  induction xs generalizing ws with
+  | nil => cases ws <;> simp [verifyRow,maskFor] at *
+  | cons x xs ih =>
+    cases ws with
+    | nil => contradiction
+    | cons w ws =>
+      rw [verifyRow,Bool.and_eq_true] at ok
+      rw [List.map_cons,witness_sound ok.1,ih ok.2]
+      rfl
+
+theorem row_length {ps xs : List Nat} {ws : List (Option Nat)}
+    (ok : verifyRow ps xs ws = true) : ws.length = xs.length := by
+  have h := congrArg List.length (row_mask ok)
+  simpa [maskFor] using h
+
+def certifiedFilter (ps xs : List Nat) (ws : List (Option Nat)) : Option (List Nat) :=
+  if verifyRow ps xs ws then some (applyMask (ws.map Option.isNone) xs) else none
+
+theorem certified_spec (ps xs : List Nat) (ws : List (Option Nat)) (ys : List Nat) :
+    certifiedFilter ps xs ws = some ys ↔
+      verifyRow ps xs ws = true ∧ ys = markBlock ps xs := by
+  unfold certifiedFilter
+  split
+  next ok => rw [row_mask ok,apply_aligned]; simp [ok,eq_comm]
+  next bad => simp [bad]
+
+theorem certified_complete (ps xs : List Nat) :
+    certifiedFilter ps xs (xs.map (witnessFor ps)) = some (markBlock ps xs) :=
+  (certified_spec _ _ _ _).mpr ⟨row_complete ps xs,rfl⟩
+
+theorem certified_segment {upper start len : Nat} (lo : 2 ≤ start)
+    (hi : start+len ≤ upper+1) {ws : List (Option Nat)} {ys : List Nat}
+    (ok : certifiedFilter (basePrimes upper) (List.range' start len) ws = some ys) :
+    ys = primeSchedule start len :=
+  ((certified_spec _ _ _ _).mp ok).2.trans (segment_correct lo hi)
+
+def searchTests (x : Nat) : List Nat → Nat
+  | [] => 0
+  | p :: ps => if strikes x p then 1 else 1 + searchTests x ps
+
+def witnessTests (x : Nat) (ps : List Nat) : Option Nat → Nat
+  | none => searchTests x ps
+  | some _ => 1
+
+theorem searchTests_pos {x p : Nat} {ps : List Nat} (mem : p ∈ ps)
+    : 0 < searchTests x ps := by
+  cases ps with
+  | nil => contradiction
+  | cons q qs => rw [searchTests]; split <;> omega
+
+theorem searchTests_full {x : Nat} {ps : List Nat} (clear : survivesBlock ps x = true) :
+    searchTests x ps = ps.length := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    have miss := List.find?_eq_none.mp ((no_strike _ _).mpr clear) p List.mem_cons_self
+    rw [survivesBlock,List.all_cons,Bool.and_eq_true] at clear
+    rw [searchTests,if_neg miss,ih clear.2,List.length_cons,Nat.add_comm]
+
+theorem witness_budget {x : Nat} {ps : List Nat} {w : Option Nat}
+    (valid : acceptsWitness ps x w = true) :
+    witnessTests x ps w ≤ searchTests x ps := by
+  cases w with
+  | none => exact Nat.le_refl _
+  | some p =>
+    rw [acceptsWitness,Bool.and_eq_true,List.contains_iff_mem] at valid
+    exact searchTests_pos valid.1
+
+def rowTests (ps : List Nat) : List Nat → List (Option Nat) → Nat
+  | x :: xs, w :: ws => witnessTests x ps w + rowTests ps xs ws
+  | _, _ => 0
+
+theorem row_budget {ps xs : List Nat} {ws : List (Option Nat)}
+    (ok : verifyRow ps xs ws = true) :
+    rowTests ps xs ws ≤ (xs.map (fun x => searchTests x ps)).sum := by
+  induction xs generalizing ws with
+  | nil => exact Nat.le_refl _
+  | cons x xs ih =>
+    cases ws with
+    | nil => contradiction
+    | cons w ws =>
+      rw [verifyRow,Bool.and_eq_true] at ok
+      rw [rowTests,List.map_cons,List.sum_cons]
+      exact Nat.add_le_add (witness_budget ok.1) (ih ok.2)
+
+theorem row_exact_cost {ps xs : List Nat} {ws : List (Option Nat)}
+    (ok : verifyRow ps xs ws = true) :
+    rowTests ps xs ws =
+      (markBlock ps xs).length * ps.length + (xs.length - (markBlock ps xs).length) := by
+  rw [markBlock_filter]
+  induction xs generalizing ws with
+  | nil => simp [rowTests]
+  | cons x xs ih =>
+    cases ws with
+    | nil => contradiction
+    | cons w ws =>
+      rw [verifyRow,Bool.and_eq_true] at ok
+      rw [rowTests,ih ok.2,List.filter_cons,List.length_cons]
+      have le := List.length_filter_le (survivesBlock ps) xs
+      have eq := witness_sound ok.1
+      cases w with
+      | none =>
+        have clear : survivesBlock ps x = true := eq.symm
+        rw [if_pos clear,witnessTests,searchTests_full clear,List.length_cons,Nat.succ_mul]
+        omega
+      | some p =>
+        have bad : survivesBlock ps x = false := eq.symm
+        rw [if_neg (by simp [bad]),witnessTests]
+        omega
+
 end Primes

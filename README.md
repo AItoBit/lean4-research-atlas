@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Tagged and strict checks for independent sieve outputs | Can rejection witnesses reduce verification cost? |
+| Primes | Certified rejection witnesses and exact strike-test counts | Can indexed witnesses avoid a linear membership test? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -165,9 +165,15 @@ Each MaskResult carries a batch ID, block index and bit list. Theorem tagged_acc
 
 Theorem wrong_bit_example shows that a correctly tagged single bit can wrongly retain 4 when sieving with 2. The strict reducer recomputes all expected results and checks the full permutation, including bits. Theorem strict_segment guarantees that any accepted output for a valid cache segment is exactly the prime schedule. This costs a second computation of the masks.
 
+### Divisor witnesses for rejected candidates
+
+The alternative certifiedFilter consumes one optional divisor per candidate. A supplied divisor must belong to the block, divide the candidate and have square at most the candidate. A missing divisor asserts survival and requires checking the block. The verifier rejects rows with missing or extra entries. Theorem certified_segment identifies accepted results with the true prime schedule for a valid interval.
+
+With m candidates, b block primes and s survivors, row_exact_cost gives s times b plus m minus s strike tests. Theorem row_budget compares this to a fresh first-hit search. For 2 through 1000 the 11 base primes leave 168 survivors, requiring 2679 strike tests versus 3440. This count excludes divisor membership checks, certificate production, allocation and arithmetic costs. It is not a timing result.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,412 nonblank lines and 450 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,560 nonblank lines and 466 theorem declarations including private lemmas.
 
 ```sh
 lake build
