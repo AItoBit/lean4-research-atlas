@@ -1557,5 +1557,179 @@ theorem all_paths (hn : 1 < n) (r : Nat) (ps : List Nat) :
   · rintro ⟨rfl,perm⟩
     exact reorder_extraction e ((extraction_canonical e).2.trans perm.symm)
 
+theorem failure_persists {r p : Nat} (hp : 0 < p) (eq : r^k = n)
+    (miss : exactRoot n p = none) : exactRoot r p = none := by
+  apply (exactRoot_none r hp).mpr
+  rintro ⟨x,hx⟩
+  apply (exactRoot_none n hp).mp miss
+  exact ⟨x^k,by rw [← Nat.pow_mul,Nat.mul_comm,Nat.pow_mul,hx,eq]⟩
+
+def ExcludedBelow (n d : Nat) : Prop :=
+  ∀ p, prime p = true → p < d → exactRoot n p = none
+
+theorem excluded_start (n : Nat) : ExcludedBelow n 2 := by
+  intro p hp small
+  have := ((prime_iff p).mp hp).1
+  omega
+
+theorem excluded_transfer {r d : Nat} (eq : r^k = n) (old : ExcludedBelow n d) :
+    ExcludedBelow r d := by
+  intro p hp lt
+  have lo := ((prime_iff p).mp hp).1
+  exact failure_persists (by omega) eq (old p hp lt)
+
+def probe (n d : Nat) : Bool := fastPrime d && (shortExact n d).isSome
+
+theorem excluded_advance {d : Nat} (old : ExcludedBelow n d) (miss : probe n d = false) :
+    ExcludedBelow n (d+1) := by
+  intro p hp lt
+  by_cases eq : p = d
+  · subst d
+    have lo := ((prime_iff p).mp hp).1
+    rw [probe,fast_correct,hp,shortExact_correct n (by omega : 0 < p)] at miss
+    cases h : exactRoot n p <;> simp [h] at *
+  · exact old p hp (by omega)
+
+theorem excluded_finish {d : Nat} (hn : 1 < n) (old : ExcludedBelow n d)
+    (done : n.log2 < d) : maximalOrder n = 1 := by
+  apply (primitive_iff hn).mpr
+  intro p hp
+  by_cases lt : p < d
+  · exact old p hp lt
+  have lo := ((prime_iff p).mp hp).1
+  apply (exactRoot_none n (by omega : 0 < p)).mpr
+  rintro ⟨r,eq⟩
+  have bound := order_bound hn eq
+  omega
+
+theorem probe_hit {d : Nat} (hn : 1 < n) (pass : probe n d = true) :
+    prime d = true ∧ (shortRoot n d)^d = n ∧ 1 < shortRoot n d ∧ shortRoot n d < n := by
+  rw [probe,Bool.and_eq_true,fast_correct] at pass
+  have eq : (shortRoot n d)^d = n := by
+    have hit := pass.2
+    unfold shortExact at hit
+    dsimp only at hit
+    split at hit
+    · assumption
+    · contradiction
+  have base := base_gt_one hn eq
+  have lo := ((prime_iff d).mp pass.1).1
+  have lt := Nat.pow_lt_pow_of_lt base (by omega : 1 < d)
+  rw [Nat.pow_one,eq] at lt
+  exact ⟨pass.1,eq,base,lt⟩
+
+def forward (n d : Nat) : Nat × List Nat :=
+  if _room : 1 < n ∧ d ≤ n.log2 then
+    if _pass : probe n d then
+      let tail := forward (shortRoot n d) d
+      (tail.1,d :: tail.2)
+    else forward n (d+1)
+  else (n,[])
+termination_by (n,n.log2+1-d)
+decreasing_by
+  · exact Prod.Lex.left _ _ (probe_hit _room.1 _pass).2.2.2
+  · exact Prod.Lex.right _ (by omega)
+
+theorem forward_valid (n d : Nat) (hn : 1 < n) (old : ExcludedBelow n d) :
+    Extraction n (forward n d).1 (forward n d).2 ∧
+    (forward n d).2.Pairwise (· ≤ ·) ∧ ∀ p ∈ (forward n d).2, d ≤ p := by
+  rw [forward]
+  by_cases room : d ≤ n.log2
+  · rw [dif_pos ⟨hn,room⟩]
+    cases pass : probe n d with
+    | true =>
+      obtain ⟨hp,eq,large,lt⟩ := probe_hit hn pass
+      obtain ⟨valid,order,bound⟩ := forward_valid (shortRoot n d) d large
+        (excluded_transfer eq old)
+      have full := Extraction.take hp valid
+      rw [eq] at full
+      simp only [dite_true,List.pairwise_cons,List.forall_mem_cons]
+      exact ⟨full,⟨bound,order⟩,Nat.le_refl _,bound⟩
+    | false =>
+      obtain ⟨valid,order,bound⟩ := forward_valid n (d+1) hn (excluded_advance old pass)
+      simp only [Bool.false_eq_true,dif_neg (by decide : ¬ false = true)]
+      exact ⟨valid,order,fun p mem => Nat.le_trans (by omega : d ≤ d+1) (bound p mem)⟩
+  · rw [dif_neg (by omega)]
+    exact ⟨Extraction.finish hn (excluded_finish hn old (by omega)),by simp,by simp⟩
+termination_by (n,n.log2+1-d)
+decreasing_by
+  · exact Prod.Lex.right _ (by omega)
+  · exact Prod.Lex.left _ _ (by omega)
+
+theorem forward_canonical (hn : 1 < n) :
+    (forward n 2).1 = (extractChain n).1 ∧
+    (forward n 2).2 = factors (maximalOrder n) := by
+  obtain ⟨path,sorted,_⟩ := forward_valid n 2 hn (excluded_start n)
+  obtain ⟨base,perm⟩ := (all_paths hn _ _).mp path
+  have order := (factorization _ (maximalOrder_pos hn)).2.2
+  exact ⟨base,ordered_perm perm sorted order⟩
+
+def forwardDecompose (n : Nat) : Option (Nat × Nat) :=
+  if 1 < n then
+    let chain := forward n 2
+    some (chain.1,product chain.2)
+  else none
+
+theorem forward_correct (n : Nat) : forwardDecompose n = decompose n := by
+  unfold forwardDecompose
+  split
+  next hn => exact (extraction_canonical (forward_valid n 2 hn (excluded_start n)).1).1.symm
+  next hn => exact ((decomposition_none n).mpr (by omega)).symm
+
+inductive ForwardRun : Nat → Nat → Nat → List Nat → Nat → Prop where
+  | stop {x d} (done : x.log2 < d) : ForwardRun x d x [] 0
+  | advance {x d r ps count} (room : d ≤ x.log2) (miss : probe x d = false)
+      (tail : ForwardRun x (d+1) r ps count) : ForwardRun x d r ps (count+1)
+  | extract {x d r ps count} (room : d ≤ x.log2) (pass : probe x d = true)
+      (tail : ForwardRun (shortRoot x d) d r ps count) :
+      ForwardRun x d r (d :: ps) (count+1)
+
+theorem forward_run (n d : Nat) (hn : 1 < n) :
+    ∃ count, ForwardRun n d (forward n d).1 (forward n d).2 count := by
+  rw [forward]
+  by_cases room : d ≤ n.log2
+  · rw [dif_pos ⟨hn,room⟩]
+    cases pass : probe n d with
+    | false =>
+      obtain ⟨count,run⟩ := forward_run n (d+1) hn
+      simp only [Bool.false_eq_true,dif_neg (by decide : ¬ false = true)]
+      exact ⟨count+1,ForwardRun.advance room pass run⟩
+    | true =>
+      have hit := probe_hit hn pass
+      obtain ⟨count,run⟩ := forward_run (shortRoot n d) d hit.2.2.1
+      simp only [dite_true]
+      exact ⟨count+1,ForwardRun.extract room pass run⟩
+  · rw [dif_neg (by omega)]
+    exact ⟨0,ForwardRun.stop (by omega)⟩
+termination_by (n,n.log2+1-d)
+decreasing_by
+  all_goals first | exact Prod.Lex.right _ (by omega) |
+    exact Prod.Lex.left _ _ (probe_hit hn pass).2.2.2
+
+theorem forward_budget {d r count : Nat} {ps : List Nat} (hn : 1 < n)
+    (run : ForwardRun n d r ps count) :
+    count ≤ n.log2+1-d + ps.length := by
+  induction run with
+  | stop => omega
+  | advance room _ _ ih =>
+    have bound := ih hn
+    omega
+  | @extract x j y qs c room pass tail ih =>
+    obtain ⟨_,_,large,lt⟩ := probe_hit hn pass
+    have le : (shortRoot x j).log2 ≤ x.log2 := by
+      apply (Nat.le_log2 (by omega : x ≠ 0)).mpr
+      exact Nat.le_trans (Nat.log2_self_le (by omega)) (Nat.le_of_lt lt)
+    have bound := ih large
+    rw [List.length_cons]
+    omega
+
+theorem forward_limit (hn : 1 < n) :
+    ∃ count, ForwardRun n 2 (forward n 2).1 (forward n 2).2 count ∧
+      count ≤ (n.log2-1) + n.log2.log2 := by
+  obtain ⟨count,run⟩ := forward_run n 2 hn
+  have bound := forward_budget hn run
+  have steps := successful_steps (forward_valid n 2 hn (excluded_start n)).1
+  exact ⟨count,run,by omega⟩
+
 end PerfectPowers
 end Primes

@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Every prime extraction order gives the same primitive base | Can failed root tests be reused after extraction? |
+| Primes | A forward scan reuses failures and returns sorted extraction indices | Can the final base and largest successful index determine the probe count? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -89,9 +89,15 @@ The executable primeDecompose agrees with decompose for every natural input. For
 
 The number of successful extractions is at most floor(log2(floor(log2 n))). This counts successful steps only. The algorithm also tries candidate indices that do not yield exact roots. The input 4097, for example, has an empty successful chain.
 
+### Reusing rejected indices
+
+If n = r^k and r = x^p then n = (x^k)^p. Thus a failed test for a positive order p remains a failure after extracting any exact root. The forward scan starts at two. It increments the candidate on a miss and keeps it unchanged on a hit, since the same prime may divide the order repeatedly. The theorem forward_canonical identifies the successful indices with the sorted prime factors of the maximal order. For 7^125 the result is (7, [5, 5, 5]).
+
+For n above one and L = floor(log2 n), forward_limit bounds the number of candidate probes by L - 1 + floor(log2 L). A probe includes a primality check and, for prime candidates, an exact root test. The bound counts probes rather than individual arithmetic operations.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,663 nonblank lines and 272 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,820 nonblank lines and 284 theorem declarations including private lemmas.
 
 ```sh
 lake build
