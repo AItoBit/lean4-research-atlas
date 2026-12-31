@@ -1053,4 +1053,158 @@ theorem boundary_collision :
     domains 5 [(0,0)] [(3,1)] = domains 5 [(0,0)] [(3,2)] ∧
     domains 5 [(0,0)] [(3,1)] = [[(1,1),(1,2)]] := by decide
 
+abbrev DomainTable := Std.HashMap Domains Nat
+
+def consistent (t : DomainTable) : Prop :=
+  ∀ ds v, t[ds]? = some v → v = domainCount ds
+
+theorem consistent_empty : consistent ∅ := by
+  intro ds v h
+  simp at h
+
+theorem consistent_store {t : DomainTable} (h : consistent t) (ds : Domains)
+    {v : Nat} (eq : v = domainCount ds) : consistent (t.insert ds v) := by
+  intro es u get
+  rw [Std.HashMap.getElem?_insert] at get
+  split at get
+  · next same =>
+      have e : ds = es := eq_of_beq same
+      subst es
+      exact (Option.some.inj get).symm.trans eq
+  · exact h es u get
+
+abbrev DomainSolver := Domains → DomainTable → Nat × DomainTable
+
+def collectChoices (solve : DomainSolver) (rest : Domains) :
+    List Point → DomainTable → Nat × DomainTable
+  | [], t => (0,t)
+  | p :: ps, t =>
+    let (a,t₁) := solve (restrictAfter p rest) t
+    let (b,t₂) := collectChoices solve rest ps t₁
+    (a+b,t₂)
+
+def solvesThrough (k : Nat) (solve : DomainSolver) : Prop :=
+  ∀ ds t, ds.length ≤ k → consistent t →
+    (solve ds t).1 = domainCount ds ∧ consistent (solve ds t).2
+
+theorem collect_correct {solve : DomainSolver} {k : Nat} (ok : solvesThrough k solve)
+    (rest : Domains) (bound : rest.length ≤ k) (xs : List Point)
+    (t : DomainTable) (ht : consistent t) :
+    (collectChoices solve rest xs t).1 =
+      totalWeight xs (fun p => domainCount (restrictAfter p rest)) ∧
+    consistent (collectChoices solve rest xs t).2 := by
+  induction xs generalizing t with
+  | nil => exact ⟨rfl,ht⟩
+  | cons p ps ih =>
+    obtain ⟨a,ha⟩ := ok (restrictAfter p rest) t (by simpa [restrictAfter]) ht
+    obtain ⟨b,hb⟩ := ih _ ha
+    exact ⟨(congrArg (· + _) a).trans (congrArg (_ + ·) b),hb⟩
+
+def cacheStep (solve : DomainSolver) (xs : List Point) (rest : Domains)
+    (t : DomainTable) : Nat × DomainTable :=
+  match t[xs :: rest]? with
+  | some v => (v,t)
+  | none =>
+    if (xs :: rest).any List.isEmpty then (0,t)
+    else
+      let (v,t') := collectChoices solve rest xs t
+      (v,t'.insert (xs :: rest) v)
+
+def domainMemo : Nat → DomainSolver
+  | 0, ds, t => (pruneCount ds,t)
+  | _+1, [], t => (1,t)
+  | k+1, xs :: rest, t => cacheStep (domainMemo k) xs rest t
+
+theorem cacheStep_correct {k : Nat} {solve : DomainSolver} (ok : solvesThrough k solve)
+    (xs : List Point) (rest : Domains) (bound : rest.length ≤ k)
+    (t : DomainTable) (ht : consistent t) :
+    (cacheStep solve xs rest t).1 = domainCount (xs :: rest) ∧
+      consistent (cacheStep solve xs rest t).2 := by
+  unfold cacheStep
+  cases lookup : t[xs :: rest]? with
+  | some v => exact ⟨ht _ _ lookup,ht⟩
+  | none =>
+    simp only
+    split
+    · next dead =>
+        obtain ⟨ys,hy,e⟩ := List.any_eq_true.mp dead
+        have eq : ys = [] := by simpa using e
+        subst ys
+        exact ⟨(domain_dead _ hy).symm,ht⟩
+    · obtain ⟨val,next⟩ := collect_correct ok rest bound xs t ht
+      rw [← show domainCount (xs :: rest) =
+        totalWeight xs (fun p => domainCount (restrictAfter p rest)) by rw [domainCount]] at val
+      exact ⟨val,consistent_store next _ val⟩
+
+theorem domainMemo_correct (k : Nat) : solvesThrough k (domainMemo k) := by
+  induction k with
+  | zero =>
+    intro ds t _ ht
+    exact ⟨prune_exact ds,ht⟩
+  | succ k ih =>
+    intro ds t bound ht
+    cases ds with
+    | nil => exact ⟨by rw [domainMemo,domainCount],ht⟩
+    | cons xs rest =>
+      exact cacheStep_correct ih xs rest (by simpa using bound) t ht
+
+def runDomains (ds : Domains) := domainMemo ds.length ds
+
+theorem runDomains_correct (ds : Domains) {t : DomainTable} (ht : consistent t) :
+    (runDomains ds t).1 = domainCount ds ∧ consistent (runDomains ds t).2 :=
+  domainMemo_correct ds.length ds t (Nat.le_refl _) ht
+
+def cachedDomains (n : Nat) := runDomains (initialDomains n) ∅
+
+theorem cached_optima (n : Nat) : (cachedDomains n).1 = (optima n).length :=
+  (runDomains_correct (initialDomains n) consistent_empty).1.trans (domain_count_eq n)
+
+theorem cached_agreement (n : Nat) : (cachedDomains n).1 = (memoRun n).1 := by
+  rw [cached_optima,memo_count_eq]
+
+theorem runDomains_hit (xs : List Point) (rest : Domains) (t : DomainTable)
+    {v : Nat} (h : t[xs :: rest]? = some v) :
+    runDomains (xs :: rest) t = (v,t) := by
+  simp only [runDomains,List.length_cons,domainMemo,cacheStep,h]
+
+theorem runDomains_repeat (ds : Domains) (t : DomainTable) :
+    runDomains ds (runDomains ds t).2 = runDomains ds t := by
+  cases ds with
+  | nil => rfl
+  | cons xs rest =>
+    cases get : t[xs :: rest]? with
+    | some v => rw [runDomains_hit xs rest t get]; exact runDomains_hit xs rest t get
+    | none =>
+      by_cases dead : (xs :: rest).any List.isEmpty = true
+      · simp only [runDomains,List.length_cons,domainMemo,cacheStep,get,if_pos dead]
+      · simp only [runDomains,List.length_cons,domainMemo,cacheStep,get,if_neg dead]
+        simp [Std.HashMap.getElem?_insert]
+
+def countSeries : List Nat → DomainTable → List Nat × DomainTable
+  | [], t => ([],t)
+  | n :: ns, t =>
+    let (a,t₁) := runDomains (initialDomains n) t
+    let (tail,t₂) := countSeries ns t₁
+    (a :: tail,t₂)
+
+theorem series_correct (ns : List Nat) (t : DomainTable) (ht : consistent t) :
+    (countSeries ns t).1 = ns.map (fun n => (optima n).length) ∧
+    consistent (countSeries ns t).2 := by
+  induction ns generalizing t with
+  | nil => exact ⟨rfl,ht⟩
+  | cons n ns ih =>
+    obtain ⟨a,ha⟩ := runDomains_correct (initialDomains n) ht
+    obtain ⟨tail,last⟩ := ih _ ha
+    simp only [countSeries,List.map_cons,a,domain_count_eq,tail]
+    exact ⟨trivial,last⟩
+
+theorem series_append (xs ys : List Nat) (t : DomainTable) :
+    countSeries (xs ++ ys) t =
+      let a := countSeries xs t
+      let b := countSeries ys a.2
+      (a.1 ++ b.1,b.2) := by
+  induction xs generalizing t with
+  | nil => simp [countSeries]
+  | cons n ns ih => simp only [List.cons_append,countSeries,ih]
+
 end Packing

@@ -280,9 +280,29 @@ open Packing
 -- [1, 4, 79, 3600, 281571]
 ```
 
+### Sharing residual counts
+
+Packing.cached_agreement proves that the two caches return equal counts. Packing.series_correct allows a consistent domain table to pass between queries of different sizes. Start with an empty table. Packing.series_append proves that splitting a batch and passing the table forward preserves both outputs and final state.
+
+| Side | Center entries | Domain entries | Center ms | Domain ms |
+| --- | ---: | ---: | ---: | ---: |
+| 7 | 375 | 105 | 9 | 9 |
+| 9 | 2,746 | 499 | 94 | 52 |
+| 11 | 16,149 | 1,968 | 660 | 558 |
+| 13 | 82,816 | 6,904 | 4,041 | 2,175 |
+
+One local Lean interpreter run with fresh tables per size, measured with IO.monoMsNow. The center timing includes summing layer sizes. The domain algorithm also prunes dead states. Entries have different sizes and these figures do not measure bytes.
+
+```lean
+import Atlas.Packing
+open Packing
+#eval (countSeries [3,4,5,6] ∅).1
+#eval (cachedDomains 6).2.size
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,354 nonblank lines and 637 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,486 nonblank lines and 649 theorem declarations including private lemmas.
 
 ```sh
 lake build
