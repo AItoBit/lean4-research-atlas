@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact winner counts across sizes at every integer bonus | How often can the set of winning sizes change? |
+| Geometry | At most three distinct cross-size tie bonuses, attained by seven disks | Which triples of positive bonuses can occur? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -771,9 +771,15 @@ For each attainable size k, all selections gain the same amount kd. Only the ori
 
 Four corners of zero reward have sixteen winners at bonus zero and one at bonus one. For a central disk worth ten and four unit corners, bonuses one, two and three produce one, two and one winners respectively. At the middle bonus a singleton ties a four-disk selection.
 
+### A sharp bound on distinct tie bonuses
+
+Count a bonus once when at least two different selection sizes attain the optimum. Several winning selections of a single size do not count. At a strictly larger bonus every winning size is at least as large as every previous winning size. When the original optimum is positive, the empty set cannot win, so there are at most three increases among sizes one through four. When the original optimum is zero, every positive bonus forces maximum cardinality. The theorem `at_most_three_ties` covers both cases.
+
+For a sharp example, use the four legal corners with weight zero, (2,2) with weight six, (2,1) with weight three and (2,3) with weight two. The best original rewards at sizes one through four are 6, 5, 3 and 0. Bonuses 1, 2 and 3 give tied scores of 7, 9 and 12 respectively. The Lean proof checks the reward table and exhibits both winning sizes at each bonus.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,725 nonblank lines and 1,323 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,838 nonblank lines and 1,333 theorem declarations including private lemmas.
 
 ```sh
 lake build
