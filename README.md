@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact mean gap for two centers under uniform first-record sampling | What changes with three centers? |
+| Geometry | Labeled shuffles and exact cost totals for two centers | What changes with three centers? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -905,11 +905,15 @@ With three copies of A and one of B, the two discovery orders cost 3 and 5. Thei
 
 For nonempty groups of sizes m and n, the scan first reads the rightmost record. If it belongs to the first group, the cost is m + 2n − 2 regardless of the remaining order. Otherwise the cost is n + 2m − 2. Theorem `ticket_correct` proves this for every permutation. With two centers, no further random choices affect the cost.
 
-In a uniform shuffle of labeled records, each possible rightmost record has the same number of completions, namely (m+n−1)!. Thus it suffices to weight the first cost by m and the second by n. The Lean proof starts from uniform first-record sampling. Theorem `ticket_mass` computes the numerator, and `ticket_gap` proves the difference from the uniform center-order mean after clearing denominators. The reduction is (m−n)² / (2(m+n)), strictly positive for unequal frequencies. The factorial argument connecting the sampling models is given here in prose.
+In a uniform shuffle of labeled records, each possible rightmost record has the same number of completions, namely (m+n−1)!. Thus it suffices to weight the first cost by m and the second by n. The first-record calculation now follows from the labeled shuffle enumeration. Theorem `ticket_mass` computes the numerator, and `ticket_gap` proves the difference from the uniform center-order mean after clearing denominators. The reduction is (m−n)² / (2(m+n)), strictly positive for unequal frequencies. Theorem `first_order_mass` proves the factorial weighting for any score determined by the first label. Theorem `shuffle_mass` applies it to the actual grouping cost.
+
+### Labels distinguish identical records
+
+The function `labelFrom` assigns a different index to every input position. Theorems `ticket_orders_exact`, `ticket_orders_unique` and `ticket_orders_count` certify that the enumerator lists all labeled permutations exactly once. The scan receives the reverse of each order because grouping starts at the rightmost record. For three identical records and one other, each of the four possible first labels has six completions. The example `shuffle_example` evaluates all 24 orders and verifies a total of 84 comparisons, hence a mean of 3.5. The enumeration is a small-instance reference. For two centers, the closed formula avoids generating these factorially many orders.
 
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,108 nonblank lines and 1,554 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,191 nonblank lines and 1,565 theorem declarations including private lemmas.
 
 ```sh
 lake build
