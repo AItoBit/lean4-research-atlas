@@ -10065,4 +10065,114 @@ theorem multiplier_ceiling (m n k : Nat) (hm : 0 < m) (hn : 0 < n) (hk : 0 < k)
 
 theorem partners_six : integralPartners 6 = [2,3,6,12,18,30,66] := by decide
 
+def twoClasses (m n r s : Nat) := List.replicate r m ++ List.replicate s n
+
+theorem class_member {m n r s x : Nat} (h : x ∈ twoClasses m n r s) : x = m ∨ x = n := by
+  simp only [twoClasses,List.mem_append,List.mem_replicate] at h
+  rcases h with h | h
+  · exact Or.inl h.2
+  · exact Or.inr h.2
+
+theorem class_scale (m n d : Nat) (mm : m+m ∣ d) (mn : m+n ∣ d) (nn : n+n ∣ d)
+    (ns : List Nat) (h : ∀ x ∈ ns, x = m ∨ x = n) : profileDen ns ∣ d := by
+  induction ns with
+  | nil => exact Nat.one_dvd _
+  | cons a ns ih =>
+    rw [profileDen]
+    apply Nat.lcm_dvd
+    · apply (rowDen_spec _ _ _).mpr
+      intro b hb
+      have nm : n+m ∣ d := by rwa [Nat.add_comm n m]
+      rcases h a (by simp) with ha | ha <;>
+        rcases h b (List.mem_cons_of_mem _ hb) with hs | hs <;> rw [ha,hs] <;> assumption
+    · exact ih (fun x hx => h x (List.mem_cons_of_mem _ hx))
+
+theorem equal_joint (d m : Nat) (hm : 0 < m) (h : m+m ∣ d) :
+    jointCharge d m m = d*m := by
+  rw [merged_original _ _ _ h,mergedCharge,Nat.two_mul]
+  have e : d*((m+m)*m) = (m+m)*(d*m) := by ac_rfl
+  rw [e,Nat.mul_div_cancel_left _ (by omega)]
+
+theorem repeated_weight (w : Nat → Nat) (n s : Nat) :
+    totalWeight (List.replicate s n) w = s * w n := by
+  induction s with
+  | zero => simp [totalWeight]
+  | succ s ih =>
+    rw [List.replicate_succ,Nat.succ_mul]
+    change w n + totalWeight (List.replicate s n) w = _
+    rw [ih,Nat.add_comm]
+
+theorem uniform_mass_multiple (d n s : Nat) (hn : 0 < n) (nn : n+n ∣ d) :
+    ∃ z, profileMass d (List.replicate s n) = d*z := by
+  induction s with
+  | zero => exact ⟨0,by simp [profileMass]⟩
+  | succ s ih =>
+    obtain ⟨z,hz⟩ := ih
+    refine ⟨n+s*n+z,?_⟩
+    rw [List.replicate_succ,profileMass,repeated_weight,equal_joint d n hn nn,hz,
+      Nat.mul_add d _ z,Nat.mul_add d n,Nat.mul_left_comm s d]
+
+theorem class_split (d m n r s : Nat) (hm : 0 < m) (hn : 0 < n)
+    (mm : m+m ∣ d) (nn : n+n ∣ d) :
+    ∃ z, profileMass d (twoClasses m n r s) = r*s*jointCharge d m n + d*z := by
+  unfold twoClasses
+  induction r with
+  | zero => simpa using uniform_mass_multiple d n s hn nn
+  | succ r ih =>
+    obtain ⟨z,hz⟩ := ih
+    refine ⟨m+r*m+z,?_⟩
+    rw [List.replicate_succ,List.cons_append,profileMass,weight_append,
+      repeated_weight,repeated_weight,equal_joint d m hm mm,hz,Nat.succ_mul,
+      Nat.add_mul,Nat.mul_add d _ z,Nat.mul_add d m,Nat.mul_left_comm r d]
+    omega
+
+theorem class_denominator_test (m n r s t : Nat) (hm : 0 < m) (hn : 0 < n) :
+    (exactMean (twoClasses m n r s)).2 ∣ t ↔ (exactMean [m,n]).2 ∣ t*(r*s) := by
+  let k := (m+m)*(n+n)
+  let d := k*(m+n)
+  have hk : 0 < k := Nat.mul_pos (by omega) (by omega)
+  have hd : 0 < d := Nat.mul_pos hk (by omega)
+  have mm : m+m ∣ d := Nat.dvd_trans (Nat.dvd_mul_right _ _) (Nat.dvd_mul_right k _)
+  have nn : n+n ∣ d := Nat.dvd_trans (Nat.dvd_mul_left _ _) (Nat.dvd_mul_right k _)
+  have mn : m+n ∣ d := Nat.dvd_mul_left _ _
+  have ok : ∀ x ∈ twoClasses m n r s, x = m ∨ x = n := fun _ h => class_member h
+  have pos : ∀ x ∈ twoClasses m n r s, 0 < x := by
+    intro x h
+    rcases ok x h with rfl | rfl <;> assumption
+  obtain ⟨z,hz⟩ := class_split d m n r s hm hn mm nn
+  have joint : jointCharge d m n = k*(2*m*n) := by
+    rw [merged_original _ _ _ mn,mergedCharge]
+    unfold d
+    rw [Nat.mul_assoc k,Nat.mul_left_comm k (m+n),Nat.mul_div_cancel_left _ (by omega)]
+  rw [load_denominator_at _ pos t d hd (class_scale m n d mm mn nn _ ok),
+    hz,joint,Nat.mul_add t,Nat.mul_left_comm t d,
+    ← Nat.dvd_add_iff_left (Nat.dvd_mul_right d (t*z)),two_denominator_test m n _ hm hn]
+  have e : t*(r*s*(k*(2*m*n))) = k*(t*(r*s)*(2*m*n)) := by ac_rfl
+  rw [e]
+  unfold d
+  constructor
+  · rintro ⟨v,hv⟩
+    rw [Nat.mul_assoc k (m+n)] at hv
+    exact ⟨v,Nat.eq_of_mul_eq_mul_left hk hv⟩
+  · rintro ⟨v,hv⟩
+    exact ⟨v,by rw [hv,Nat.mul_assoc k (m+n) v]⟩
+
+theorem class_integrality (m n r s : Nat) (hm : 0 < m) (hn : 0 < n) :
+    (exactMean (twoClasses m n r s)).2 = 1 ↔ pairDen m n ∣ r*s := by
+  simpa [two_denominator m n hm hn] using class_denominator_test m n r s 1 hm hn
+
+theorem class_denominator (m n r s : Nat) (hm : 0 < m) (hn : 0 < n) (h : 0 < r*s) :
+    (exactMean (twoClasses m n r s)).2 = pairDen m n / Nat.gcd (r*s) (pairDen m n) := by
+  have pos : ∀ a ∈ [m,n], 0 < a := by simp [hm,hn]
+  have same (t : Nat) : (exactMean (twoClasses m n r s)).2 ∣ t ↔
+      (exactMean (replicateProfile (r*s) [m,n])).2 ∣ t :=
+    (class_denominator_test m n r s t hm hn).trans (replicate_denominator _ pos _ h t).symm
+  have eq := Nat.dvd_antisymm ((same _).mpr (Nat.dvd_refl _)) ((same _).mp (Nat.dvd_refl _))
+  rw [eq,replication_formula _ pos _ h,two_denominator m n hm hn]
+
+theorem cross_cancellation :
+    (exactMean [2,3]).2 = 5 ∧
+    (exactMean (twoClasses 2 3 2 2)).2 = 5 ∧
+    (exactMean (twoClasses 2 3 5 1)).2 = 1 := by decide
+
 end Packing

@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | All integral partners of a fixed frequency | Can a shorter divisor search recover every partner? |
+| Geometry | Integrality for two frequency classes | How many centers are needed in the second class? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -969,9 +969,15 @@ For two positive frequencies m and n, the only potentially fractional term in th
 
 For m = 6, take the positive divisors of 72 greater than 6 and subtract 6. The result is 2, 3, 6, 12, 18, 30 and 66. Theorems `partner_bound` and `largest_partner` show that the maximum is always 2m²−m. If the second frequency starts at n and only that center is replicated, every successful multiplier k satisfies k ≤ ⌊(2m²−m)/n⌋. The function `integralPartners` scans the full bounded range.
 
+### When two classes cancel a denominator
+
+Suppose r centers each have m records and s centers each have n records, with m and n positive. The base term and every within-class contribution are integers. The rs cross-class pairs each contribute 2mn/(m+n). Let q be the denominator of this fraction in lowest terms. Theorem `class_integrality` proves that the overall mean is integral exactly when q divides rs. The stronger `class_denominator_test` characterizes all multiples of the resulting denominator. For nonempty classes, `class_denominator` gives that denominator as q/gcd(rs,q).
+
+For m = 2 and n = 3, each cross-class pair contributes 12/5. With two centers of each kind there are four cross pairs and the denominator stays 5. With five centers of the first kind and one of the second, the five cross pairs contribute 12 in total. The result also covers an empty class, when no fractional cross terms occur.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 16,144 nonblank lines and 1,655 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 16,243 nonblank lines and 1,665 theorem declarations including private lemmas.
 
 ```sh
 lake build
