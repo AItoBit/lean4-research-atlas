@@ -9610,7 +9610,7 @@ theorem mean_fraction (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) :
       frequencyTotal ns * profileDen ns := by
   obtain ⟨k,hk⟩ := profileDen_divides ns pos _ (Nat.le_refl _)
   have e : frequencyTotal ns = k * meanNumerator ns := by
-    unfold frequencyTotal meanNumerator
+    simp only [frequencyTotal,meanNumerator]
     rw [hk,Nat.mul_comm (profileDen ns) k,scaled_profile ns k _ (Nat.dvd_refl _),
       Nat.mul_sub,Nat.mul_assoc k (profileDen ns)]
   rw [e,hk,Nat.mul_comm (profileDen ns) k,← Nat.mul_assoc,Nat.mul_comm (meanNumerator ns) k]
