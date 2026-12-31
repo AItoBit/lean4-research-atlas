@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Addition-only completion for n ≥ 2k+4 | Which nonbipartite graphs reach n = 2k+3? |
+| Graphs | Sharp addition-only threshold at every positive deficit | Which other graphs attain the same boundary? |
 
 ### A first joint project — certified packing search
 
@@ -557,11 +557,17 @@ Extremal.linear_edit_bound applies to a triangle-free graph with n vertices and 
 
 Let d be the maximum degree and B the cut loss for a maximum neighborhood. An internal edge forces d + B ≤ k + 1. Its endpoints have disjoint neighborhoods and the total shortfall in their degrees is bounded by the neighborhood loss. Extremal.half_cut_gap gives floor(n/2) ≤ d + B, which rules out an internal edge in the stated range.
 
-Extremal.obstruction_order gives n ≤ 2k+3 for nonbipartite examples. Extremal.pentagon_boundary verifies equality for the five-cycle at k = 1. This rules out lowering the uniform threshold by one. It leaves equality for other deficits open in this module.
+Extremal.obstruction_order gives n ≤ 2k+3 for nonbipartite examples. Extremal.pentagon_boundary verifies equality for the five-cycle at k = 1. This rules out lowering the uniform threshold by one. The construction below establishes sharpness for every positive deficit.
+
+### Sharpness for every positive deficit
+
+Extremal.boundary_family constructs a triangle-free obstruction at n = 2k+3 for each k ≥ 1. Begin with a complete bipartite graph whose two parts each have k+1 vertices. Replace one edge by a path of length two through a new vertex. The resulting graph has (k+1)²+1 edges, exactly k below the Mantel bound (k+1)(k+2).
+
+In the formal labeling, vertex 0 is new and 1 and 2 are the endpoints of the replaced edge. Vertices 0, 1, 3+k, 3, 2 in that order form a five-cycle. Alternating sides around this cycle is impossible, so at least one edge must be deleted. In combination with linear_edit_bound, the least uniform order threshold for completion by additions alone is 2k+4 for each positive k.
 
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,023 nonblank lines and 963 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,162 nonblank lines and 978 theorem declarations including private lemmas.
 
 ```sh
 lake build

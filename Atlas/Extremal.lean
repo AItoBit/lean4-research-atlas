@@ -1213,4 +1213,161 @@ theorem pentagon_boundary :
   have deficit := pentagon_deficit
   omega
 
+def cycleClass (a i : Nat) : Nat :=
+  if i = 0 then 0 else if i = 1 then 1 else if i = 2 then 4
+  else if i < 3+a then 3 else 2
+
+def subdivided (a : Nat) : Graph := fun i j => pentagon (cycleClass a i) (cycleClass a j)
+
+theorem cycleClass_mem (a i : Nat) : cycleClass a i ∈ five := by
+  unfold cycleClass
+  repeat' split
+  all_goals decide
+
+theorem subdivided_sym (a : Nat) (xs : List Nat) : SymmetricOn (subdivided a) xs :=
+  fun i _ j _ => pentagon_sym _ (cycleClass_mem a i) _ (cycleClass_mem a j)
+
+theorem subdivided_free (a : Nat) (xs : List Nat) : NoTriangles (subdivided a) xs :=
+  fun i _ j _ k _ => pentagon_free _ (cycleClass_mem a i) _ (cycleClass_mem a j)
+    _ (cycleClass_mem a k)
+
+def leftBlock (a : Nat) := List.range' 3 a
+def rightBlock (a b : Nat) := List.range' (3+a) b
+
+theorem block_range (a b : Nat) :
+    List.range (3+a+b) = 0 :: 1 :: 2 :: (leftBlock a ++ rightBlock a b) := by
+  have eq : leftBlock a ++ rightBlock a b = List.range' 3 (a+b) := by
+    have h := List.range'_append (s:=3) (m:=a) (n:=b) (step:=1)
+    rw [Nat.one_mul] at h
+    exact h
+  rw [eq,List.range_eq_range',show 3+a+b = (a+b)+3 by omega]
+  rfl
+
+theorem left_limits {a i : Nat} (h : i ∈ leftBlock a) : 3 ≤ i ∧ i < 3+a := by
+  obtain ⟨j,hj,rfl⟩ := List.mem_range'.mp h
+  omega
+
+theorem right_limits {a b i : Nat} (h : i ∈ rightBlock a b) : 3+a ≤ i := by
+  obtain ⟨j,_,rfl⟩ := List.mem_range'.mp h
+  omega
+
+theorem left_class {a i : Nat} (h : i ∈ leftBlock a) : cycleClass a i = 3 := by
+  have limits := left_limits h
+  unfold cycleClass
+  repeat' split
+  all_goals omega
+
+theorem right_class {a b i : Nat} (h : i ∈ rightBlock a b) : cycleClass a i = 2 := by
+  have limits := right_limits h
+  unfold cycleClass
+  repeat' split
+  all_goals omega
+
+theorem block_edges (a b : Nat) :
+    edges (subdivided a) (leftBlock a ++ rightBlock a b) = a*b := by
+  have eq : ∀ i ∈ leftBlock a ++ rightBlock a b, ∀ j ∈ leftBlock a ++ rightBlock a b,
+      subdivided a i j = crossEdge (3+a) i j := by
+    intro i hi j hj
+    unfold subdivided crossEdge
+    rcases List.mem_append.mp hi with l | r
+    · rw [left_class l]
+      have il := left_limits l
+      rcases List.mem_append.mp hj with m | n
+      · rw [left_class m]
+        have jl := left_limits m
+        simp [pentagon]; omega
+      · rw [right_class n]
+        have jr := right_limits n
+        simp [pentagon]; omega
+    · rw [right_class r]
+      have ir := right_limits r
+      rcases List.mem_append.mp hj with m | n
+      · rw [left_class m]
+        have jl := left_limits m
+        simp [pentagon]; omega
+      · rw [right_class n]
+        have jr := right_limits n
+        simp [pentagon]; omega
+  rw [edges_congr eq,cut_count _ _ _ (fun _ h => (left_limits h).2)
+    (fun _ h => right_limits h)]
+  simp [leftBlock,rightBlock]
+
+theorem uniform_degree (g : Graph) (xs : List Nat) (i : Nat) (v : Bool)
+    (all : ∀ j ∈ xs, g i j = v) : degree g xs i = if v then xs.length else 0 := by
+  cases v with
+  | false =>
+    have zero := List.filter_eq_nil_iff.mpr (show ∀ j ∈ xs, ¬ g i j = true from
+      fun j hj => by rw [all j hj]; decide)
+    simp [degree,zero]
+  | true => simp [degree,List.filter_eq_self.mpr all]
+
+theorem block_degree (a b i : Nat) :
+    degree (subdivided a) (leftBlock a ++ rightBlock a b) i =
+      (if pentagon (cycleClass a i) 3 then a else 0) +
+      (if pentagon (cycleClass a i) 2 then b else 0) := by
+  have x := uniform_degree (subdivided a) (leftBlock a) i (pentagon (cycleClass a i) 3)
+    (fun _ h => by rw [subdivided,left_class h])
+  have y := uniform_degree (subdivided a) (rightBlock a b) i (pentagon (cycleClass a i) 2)
+    (fun _ h => by rw [subdivided,right_class h])
+  unfold degree at *
+  rw [List.filter_append,List.length_append,x,y]
+  simp [leftBlock,rightBlock]
+
+theorem subdivision_count (a b : Nat) :
+    edges (subdivided a) (List.range (3+a+b)) = (a+1)*(b+1)+1 := by
+  rw [block_range,edges,edges,edges,block_edges]
+  simp only [degree_cons,block_degree]
+  simp [subdivided,cycleClass,pentagon,Nat.succ_mul,Nat.mul_succ]
+  omega
+
+theorem odd_cycle_obstruction (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {a b c d f : Nat} (ha : a ∈ vs) (hb : b ∈ vs) (hc : c ∈ vs) (hd : d ∈ vs)
+    (hf : f ∈ vs) (ab : e a b = true) (bc : e b c = true) (cd : e c d = true)
+    (df : e d f = true) (fa : e f a = true) (s : Nat → Bool) :
+    0 < edges (internal e s) vs := by
+  apply Nat.pos_of_ne_zero
+  intro zero
+  have si : SymmetricOn (internal e s) vs := by
+    intro i hi j hj
+    unfold internal cutGraph
+    rw [sym i hi j hj]
+    cases s i <;> cases s j <;> rfl
+  have diag : ∀ i ∈ vs, internal e s i i = false := by
+    intro i hi
+    simp [internal,loopless free hi]
+  have no := zero_edges si diag zero
+  have flip : ∀ i ∈ vs, ∀ j ∈ vs, e i j = true → s i = !(s j) := by
+    intro i hi j hj edge
+    have h := no i hi j hj
+    cases x : s i <;> cases y : s j <;> simp [internal,cutGraph,edge,x,y] at h ⊢
+  have h := flip a ha b hb ab
+  rw [flip b hb c hc bc,flip c hc d hd cd,flip d hd f hf df,flip f hf a ha fa] at h
+  cases s a <;> simp_all
+
+theorem subdivision_obstruction {a b : Nat} (ha : 0 < a) (hb : 0 < b) (s : Nat → Bool) :
+    0 < edges (internal (subdivided a) s) (List.range (3+a+b)) := by
+  have l : cycleClass a 3 = 3 := by
+    unfold cycleClass
+    repeat' split
+    all_goals omega
+  have r : cycleClass a (3+a) = 2 := by
+    unfold cycleClass
+    repeat' split
+    all_goals omega
+  apply odd_cycle_obstruction (subdivided_sym _ _) (subdivided_free _ _)
+    (a:=0) (b:=1) (c:=3+a) (d:=3) (f:=2)
+  all_goals first | (apply List.mem_range.mpr; omega) | (simp only [subdivided,l,r]; rfl)
+
+theorem boundary_family {k : Nat} (pos : 0 < k) :
+    ∃ g : Graph, SymmetricOn g (List.range (2*k+3)) ∧ NoTriangles g (List.range (2*k+3)) ∧
+      edges g (List.range (2*k+3)) + k = peak (2*k+3) ∧
+      ∀ s, 0 < edges (internal g s) (List.range (2*k+3)) := by
+  refine ⟨subdivided k,subdivided_sym _ _,subdivided_free _ _,?_,?_⟩
+  · rw [show 2*k+3 = 3+k+k by omega,subdivision_count,peak,
+      show (3+k+k)/2 = k+1 by omega,show (3+k+k+1)/2 = k+2 by omega,
+      Nat.mul_succ (k+1) (k+1)]
+    omega
+  · rw [show 2*k+3 = 3+k+k by omega]
+    exact subdivision_obstruction pos pos
+
 end Extremal
