@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Divisor certificates characterize consecutive primes | Can trial division stop at the square root? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Balanced parts uniquely maximize the product up to order | Can we bound all triangle-free graphs? |
+| Graphs | Mantel’s sharp bound and a partition with at most the deficit in internal edges | How many cross edges can be missing? |
 
 ### A first joint project — certified packing search
 
@@ -35,9 +35,13 @@ For a square of side four and unit radius, the integer coordinates lie in {1,2,3
 
 [The joint theorem](Atlas.lean) proves that the selector returns four centers exactly when its input contains a permutation of the corners. The result requires no assumption that the generator exhausts the grid.
 
+### Sharp bound and stability
+
+[Extremal.lean](Atlas/Extremal.lean) counts each unordered edge once on a list of distinct vertices. Use a symmetric Boolean adjacency function and a triangle-free vertex list. The theorem mantel bounds the count by floor(n²/4), and sharp_mantel realizes equality on the first n natural numbers. The proof of stability_partition puts the neighbors of a maximum-degree vertex on one side. Each edge inside the other side is charged twice, so there are at most k such edges if the graph is within k of the bound.
+
 ### Reproduce the baseline
 
-The eight modules and Atlas.lean contain 789 nonblank lines and 90 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 1,176 nonblank lines and 137 theorem declarations including private lemmas.
 
 ```sh
 lake build

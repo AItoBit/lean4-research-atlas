@@ -12,7 +12,7 @@ items=[
 ("Primes","Prime gaps","A certificate supplies a proper divisor for every interior integer and checks both endpoints. For 89 to 97 use 2 on even numbers, 7 on 91, 3 on 93 and 5 on 95. The equivalence theorem proves that such a certificate exists exactly for consecutive primes.","Can trial division stop at the square root?"),
 ("Langlands","Intertwining operators","An intertwining map transports every finite word of operators. Word identities descend on the image and reflect along injections. Outside the image a constant Boolean operator can violate the identity law even when the source satisfies it. This chapter treats elementary operator algebra.","Can the argument handle linear combinations of words?"),
 ("Approximation","Rational approximation","With positive denominators b and q, the strict test at precision bq forces the integer cross difference strictly between minus one and one. It must vanish. For 355/113 and 22/7 the passing integer precisions are exactly 1 through 790.","Find an exact cutoff formula for arbitrary unequal fractions."),
-("Extremal","Extremal graph theory","For a fixed sum n, move one unit from the larger part to the smaller whenever they differ by at least two. The absolute difference decreases and the product increases. The maximum is floor(n/2) times ceil(n/2), attained exactly when the sizes differ by at most one.","Extend the product bound to arbitrary triangle-free graphs.")]
+("Extremal","Mantel and stability","Pick a vertex of maximum degree d. Its neighbors form an independent set. The other n-d vertices cover all edges, and their degree sum counts internal edges twice. Thus the edge count plus that internal cost is at most d(n-d). Balancing gives the sharp bound floor(n squared / 4). If the deficit is k, deleting at most k internal edges makes the graph bipartite.","Can the same method control the number of missing edges across the partition?")]
 c=Canvas("Atlas.pdf",pagesize=(595,842));c.setTitle("Lean 4 Research Atlas")
 def line(x,y,t,size=11,font="Helvetica",color="#15304A"):
  c.setFillColor(color);c.setFont(font,size);c.drawString(x,y,t)
@@ -44,10 +44,18 @@ for name,title,body,goal in items:
 i+=1
 page(i,"Search meets geometry")
 y=para(700,"The selector returns four centers exactly when the candidate list contains a permutation of the four corners. This separates the search guarantee from the coverage of the input list.")
-for s in Path("Atlas.lean").read_text().splitlines()[8:]:
+for s in Path("Atlas.lean").read_text().splitlines()[9:]:
  y-=13
  line(42,y,s,8.4,"Mono")
 assert y>60
+c.showPage()
+i+=1
+page(i,"Appendix: 31 subject entries")
+y=para(700,"Atlas/Areas.lean adds short examples in 31 namespaces. Each statement should be read with its explicit hypotheses. These examples introduce the subjects and complement the eight main chapters.")
+for s in Path("Atlas/Areas.lean").read_text().splitlines():
+ if y<80:
+  c.showPage();i+=1;page(i,"Subject entries (continued)");y=694
+ line(42,y-20,s,min(8.4,820/max(1,len(s))),"Mono");y-=12
 c.showPage()
 c.save()
 
