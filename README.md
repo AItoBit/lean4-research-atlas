@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Divisor certificates characterize consecutive primes | Can trial division stop at the square root? |
+| Primes | Certified square-root trial division, sorted factorization and arbitrarily large primes | Is the sorted prime list unique? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -43,9 +43,13 @@ For the same partition, write I for the internal edge count, M for the missing c
 
 At zero deficit, mantel_equality characterizes the maximizers exactly as balanced complete bipartite graphs. To see why the coefficient three cannot be lowered, pentagon_optimum proves that the five-cycle has distance three from the nearest complete bipartite graph. Its deficit is one. The kernel checks all 32 Boolean assignments on five vertices.
 
+### Trial division and Euclid's argument
+
+[Primes.lean](Atlas/Primes.lean) proves that fastPrime agrees with the original exhaustive test for every natural number. The stopping condition is strict. At 9409 the search must still test 97. The theorem factorization covers every positive input, including 1 with its empty product. It proves primality, sorted order and reconstruction. The theorem arbitrarily_large uses a prime divisor of one plus the product of the positive integers up to the requested bound.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 1,368 nonblank lines and 155 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 1,565 nonblank lines and 169 theorem declarations including private lemmas.
 
 ```sh
 lake build
