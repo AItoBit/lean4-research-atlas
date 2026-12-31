@@ -3109,16 +3109,122 @@ theorem branch_first {α : Type} [DecidableEq α] (label : Point → α) (ds : D
   simp [remainingSearch,findShortage,deficient]
   rfl
 
+def addLabels {α : Type} [DecidableEq α] (label : Point → α) :
+    List Point → List α → List α
+  | [], seen => seen
+  | p :: ps, seen =>
+    addLabels label ps (if label p ∈ seen then seen else label p :: seen)
+
+theorem addLabels_mem {α : Type} [DecidableEq α] (label : Point → α)
+    (xs : List Point) (seen : List α) (a : α) :
+    a ∈ addLabels label xs seen ↔ a ∈ seen ∨ a ∈ xs.map label := by
+  induction xs generalizing seen with
+  | nil => simp [addLabels]
+  | cons p ps ih =>
+    rw [addLabels,ih,List.map_cons,List.mem_cons]
+    split
+    · next present =>
+        constructor
+        · exact fun h => h.imp_right Or.inr
+        · rintro (h | rfl | h)
+          · exact Or.inl h
+          · exact Or.inl present
+          · exact Or.inr h
+    · rw [List.mem_cons,or_assoc,or_left_comm]
+
+theorem addLabels_unique {α : Type} [DecidableEq α] (label : Point → α)
+    (xs : List Point) {seen : List α} (nd : seen.Nodup) :
+    (addLabels label xs seen).Nodup := by
+  induction xs generalizing seen with
+  | nil => exact nd
+  | cons p ps ih =>
+    rw [addLabels]
+    apply ih
+    split
+    · exact nd
+    · exact List.nodup_cons.mpr ⟨by assumption,nd⟩
+
+def tracksLabels {α : Type} [DecidableEq α] (label : Point → α)
+    (chosen : Domains) (seen : List α) : Prop :=
+  seen.Nodup ∧ ∀ a, a ∈ seen ↔ a ∈ chosen.flatten.map label
+
+theorem tracks_empty {α : Type} [DecidableEq α] (label : Point → α) :
+    tracksLabels label [] [] := by simp [tracksLabels]
+
+theorem tracks_add {α : Type} [DecidableEq α] {label : Point → α}
+    {chosen : Domains} {seen : List α} (h : tracksLabels label chosen seen)
+    (xs : List Point) :
+    tracksLabels label (chosen ++ [xs]) (addLabels label xs seen) := by
+  refine ⟨addLabels_unique _ _ h.1,fun a => ?_⟩
+  rw [addLabels_mem,h.2]
+  simp only [List.flatten_append,List.flatten_cons,List.flatten_nil,List.append_nil,
+    List.map_append,List.mem_append]
+
+theorem tracks_size {α : Type} [DecidableEq α] {label : Point → α}
+    {chosen : Domains} {seen : List α} (h : tracksLabels label chosen seen) :
+    seen.length = (rowUnion label chosen).length := by
+  have eq (a : α) : a ∈ seen ↔ a ∈ rowUnion label chosen :=
+    (h.2 a).trans (unique_mem _ _).symm
+  have fwd := capacity_cases h.1 (rowUnion label chosen) (fun a ha => (eq a).mp ha)
+  have rev := capacity_cases (unique_nodup (chosen.flatten.map label)) seen
+    (fun a ha => (eq a).mpr ha)
+  rcases fwd with lt | perm
+  · rcases rev with gt | perm
+    · exact False.elim (Nat.lt_asymm lt gt)
+    · exact perm.length_eq.symm
+  · exact perm.length_eq
+
+def deltaSearch {α : Type} [DecidableEq α] (label : Point → α) :
+    Domains → Domains → List α → Nat → Nat → Option Domains × Nat
+  | [], rev, seen, chosenSize, _ =>
+    (if seen.length < chosenSize then some rev.reverse else none,1)
+  | xs :: todo, rev, seen, chosenSize, remaining =>
+    if chosenSize + remaining ≤ seen.length then (none,1)
+    else
+      let left := deltaSearch label todo rev seen chosenSize (remaining-1)
+      match left.1 with
+      | some rows => (some rows,left.2+1)
+      | none =>
+        let right := deltaSearch label todo (xs :: rev) (addLabels label xs seen)
+          (chosenSize+1) (remaining-1)
+        (right.1,left.2+right.2+1)
+
+theorem delta_exact {α : Type} [DecidableEq α] (label : Point → α)
+    (todo chosen : Domains) (seen : List α) (h : tracksLabels label chosen seen) :
+    deltaSearch label todo chosen.reverse seen chosen.length todo.length =
+      branchSearch label todo chosen := by
+  induction todo generalizing chosen seen with
+  | nil =>
+    simp [deltaSearch,branchSearch,deficient,tracks_size h]
+  | cons xs todo ih =>
+    have left := ih chosen seen h
+    have right := ih _ _ (tracks_add h xs)
+    simp only [List.reverse_append,show [xs].reverse = [xs] by rfl,List.singleton_append,
+      List.length_append,List.length_singleton] at right
+    rw [deltaSearch,branchSearch,tracks_size h]
+    simp only [List.length_cons,Nat.add_sub_cancel,left,right]
+
+def incrementalSearch {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :=
+  deltaSearch label ds [] [] 0 ds.length
+
+theorem incremental_eq {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
+    incrementalSearch label ds = branchSearch label ds [] :=
+  delta_exact label ds [] [] (tracks_empty label)
+
+theorem incremental_first {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
+    (incrementalSearch label ds).1 = findShortage label ds := by
+  rw [incremental_eq,branch_first]
+
 def scanCapacity {α : Type} [DecidableEq α] (limit : Nat) (label : Point → α)
     (ds : Domains) : Option Domains :=
   if (rowUnion label ds).length < ds.length then some ds
-  else if ds.length ≤ limit then (branchSearch label ds []).1 else none
+  else if ds.length ≤ limit then (incrementalSearch label ds).1 else none
 
 theorem scan_sound {α : Type} [DecidableEq α] {limit : Nat} {label : Point → α}
     {ds rows : Domains} (hit : scanCapacity limit label ds = some rows) :
     rows.Sublist ds ∧ (rowUnion label rows).length < rows.length := by
   unfold scanCapacity at hit
-  rw [branch_first] at hit
+  rw [incremental_first] at hit
   split at hit
   · next short =>
       have eq := Option.some.inj hit
@@ -3132,7 +3238,7 @@ theorem scan_complete {α : Type} [DecidableEq α] {limit : Nat} {label : Point 
     {ds : Domains} (small : ds.length ≤ limit) {pool : List α}
     (over : overloaded label pool ds = true) : (scanCapacity limit label ds).isSome = true := by
   unfold scanCapacity
-  rw [branch_first]
+  rw [incremental_first]
   split
   · rfl
   · exact (shortage_iff label ds).mpr ⟨pool,over⟩

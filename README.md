@@ -457,13 +457,39 @@ open Packing
 
 ### Closing safe branches
 
-Packing.scanCapacity uses branchSearch after the global check and size limit. If the selected rows already offer at least as many distinct labels as the total of selected and undecided rows, no extension can exhibit a shortage. This only rules out capacity certificates in that branch. It does not imply a feasible placement. Packing.branch_first proves that the first certificate agrees with exhaustive search.
+Packing.branchSearch specifies the pruning rule used after the global check and size limit. If the selected rows already offer at least as many distinct labels as the total of selected and undecided rows, no extension can exhibit a shortage. This only rules out capacity certificates in that branch. It does not imply a feasible placement. Packing.branch_first proves that the first certificate agrees with exhaustive search.
 
 Packing.fullSeats_comparison treats n copies of n separated seats. Both methods return no shortage. The new traversal visits exactly 2n+1 nodes, while the reference tests 2^n subsets. For n = 12 these counts are 25 and 4,096. A node may recompute a label union, so this comparison gives no runtime ratio. The general upper bound remains exponential.
 
+### Incremental label tracking
+
+Packing.scanCapacity uses incrementalSearch in the bounded phase. The selected rows are kept in reverse order until a witness is returned. Each included row updates a duplicate-free list of labels. Skipping a row reuses the list. Packing.incremental_eq proves equality of the entire result with branchSearch, including the first certificate and the visit count. Membership and length calculations still scan the label list.
+
+One local Lean interpreter run on distinct singleton lists measured the following with IO.monoMsNow. The timings are illustrative and the search still has exponential worst-case size.
+
+| Rows | Nodes per method | Recomputed union (ms) | Incremental (ms) |
+| --- | ---: | ---: | ---: |
+| 10 | 2,047 | 4 | 2 |
+| 12 | 8,191 | 25 | 5 |
+| 14 | 32,767 | 119 | 20 |
+
+```lean
+import Atlas.Packing
+open Packing
+def timeDelta (n : Nat) : IO Unit := do
+  let ds := (seatLine n).map (fun p => [p])
+  let start ← IO.monoMsNow
+  let a := branchSearch id ds []
+  let mid ← IO.monoMsNow
+  let b := incrementalSearch id ds
+  let stop ← IO.monoMsNow
+  IO.println (toString [n,a.2,b.2,mid-start,stop-mid])
+#eval [10,12,14].forM timeDelta
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,232 nonblank lines and 882 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,326 nonblank lines and 890 theorem declarations including private lemmas.
 
 ```sh
 lake build
