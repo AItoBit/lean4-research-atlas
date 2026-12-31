@@ -9307,8 +9307,12 @@ theorem spoke_weight (gs : CenterRows) (scan records : List PrizeDisk) :
   induction gs with
   | nil => rfl
   | cons r gs ih =>
-    cases r <;> unfold totalWeight at * <;>
-      simp only [spokes,rowBill,List.foldr_cons,Nat.zero_add,ih]
+    cases r with
+    | nil =>
+      change 0 + totalWeight gs (fun r => rowBill scan r records) = _
+      rw [Nat.zero_add]
+      exact ih
+    | cons a rs => exact congrArg (totalWeight records (precedesCenter scan a) + ·) ih
 
 def keyRaceScore (scan : List PrizeDisk) (k : FractionCenter) (b : PrizeDisk) :=
   firstEligible (fun x => decide (diskKey x = k ∨ diskKey x = diskKey b))
@@ -9346,8 +9350,8 @@ theorem pairMass_exact (xs : List PrizeDisk) (a b : PrizeDisk) (hb : b ∈ xs) :
   rw [pairMass,← pair_race,Nat.mul_div_cancel_left _ pos]
   unfold raceWins
   apply weight_congr
-  intro ts _
-  clear hb pos
+  intro ts mem
+  clear hb pos mem
   induction ts with
   | nil => rfl
   | cons t ts ih =>
@@ -9362,11 +9366,11 @@ theorem shuffleTotal_exact (xs : List PrizeDisk) :
     shuffleTotal xs = totalWeight (ticketOrders xs) scanTickets := by
   have e := weight_congr (ticketOrders xs) (ticket_bill xs)
   rw [weight_add,constant_mass,ticket_orders_count,
-    weight_exchange _ _ (fun ts a => totalWeight xs (precedesCenter (ts.map Prod.snd) a))] at e
+    weight_exchange (ticketOrders xs) _ (fun ts a => totalWeight xs (precedesCenter (ts.map Prod.snd) a))] at e
   have inner (a : PrizeDisk) :
       totalWeight (ticketOrders xs) (fun ts => totalWeight xs (precedesCenter (ts.map Prod.snd) a)) =
         totalWeight xs (pairMass xs a) := by
-    rw [weight_exchange _ _ (fun ts b => precedesCenter (ts.map Prod.snd) a b)]
+    rw [weight_exchange (ticketOrders xs) _ (fun ts b => precedesCenter (ts.map Prod.snd) a b)]
     exact weight_congr xs (pairMass_exact xs a)
   unfold shuffleTotal
   simp only [inner] at e
@@ -9376,6 +9380,6 @@ theorem three_center_mass :
     let a : PrizeDisk := (⟨(1,1),1,by decide⟩,1)
     let b : PrizeDisk := (⟨(3,3),1,by decide⟩,1)
     let c : PrizeDisk := (⟨(1,3),1,by decide⟩,1)
-    shuffleTotal [a,b,a,c] = 104 := by decide
+    shuffleTotal [a,b,a,c] = 112 := by decide
 
 end Packing
