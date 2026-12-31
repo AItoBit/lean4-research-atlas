@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Exact minimum edit cost after subdividing one bipartite edge | Which partitions attain this minimum? |
+| Graphs | Complete classification of optimal cuts after one subdivision | What is the next distinct edit cost? |
 
 ### A first joint project — certified packing search
 
@@ -571,9 +571,21 @@ For positive a and b, start with complete bipartite parts of sizes a+1 and b+1. 
 
 Two distinct complete cuts on the original a+b+2 vertices disagree on at least a+b+1 pairs. The original vertices lack only one edge of the natural cut, so changing their split costs at least a+b edits. This covers all positive parameters except a=b=1, where the five-cycle argument gives three edits directly. For the balanced boundary family, Extremal.boundary_optimum gives k+2 edits at order 2k+3.
 
+### Counting the optimal cuts
+
+Both original parts have size at least two. Cuts are identified by their crossing pairs on the vertex list, so a global exchange of side names gives the same cut.
+
+| Original parts | Optimal cuts | Lean results |
+| --- | ---: | --- |
+| Unequal | 1 | optimal_unique_iff, cheaper_cost |
+| Equal, each at least 3 | 2 | equal_optimal, equal_distinct, equal_two_cuts |
+| Both size 2 | 5 | bestFive_count, anchored_injective, bestFive_spec, bestFive_complete |
+
+Extremal.changed_split_lower strengthens the cost of changing the old split to at least a+b+1. If no edit touches the new vertex, its two neighbors are forced onto the opposite side and all other vertices stay with it. This costs a+b+ab on the old vertices. Otherwise the earlier lower bound gains one edit. Only the five-cycle can have an optimal cut changing the old split. Fixing vertex 0 on one side leaves 16 assignments, of which exactly five attain cost three.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,342 nonblank lines and 993 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,540 nonblank lines and 1,013 theorem declarations including private lemmas.
 
 ```sh
 lake build

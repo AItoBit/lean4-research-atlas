@@ -1569,4 +1569,229 @@ theorem boundary_optimum {k : Nat} (pos : 0 < k) :
   exact ⟨⟨cheaperSide k k,by simpa using cheaper_cost k k⟩,
     fun s => by simpa using subdivision_optimal pos pos s⟩
 
+def SameCut (xs : List Nat) (s t : Nat → Bool) : Prop :=
+  ∀ i ∈ xs, ∀ j ∈ xs, cutGraph s i j = cutGraph t i j
+
+theorem same_from_anchor {xs : List Nat} {s t : Nat → Bool} (v : Nat)
+    (row : ∀ i ∈ xs, cutGraph s v i = cutGraph t v i) : SameCut xs s t := by
+  intro i hi j hj
+  have a := row i hi
+  have b := row j hj
+  unfold cutGraph at *
+  cases u : s v <;> cases w : t v <;> simp [u,w] at a b <;> simp [a,b]
+
+theorem same_cost {xs : List Nat} {s t : Nat → Bool} (h : SameCut xs s t) (g : Graph) :
+    edges (edits g s) xs = edges (edits g t) xs := by
+  apply edges_congr
+  intro i hi j hj
+  rw [edits,edits,h i hi j hj]
+
+def endpointSide (i : Nat) : Bool := decide (i = 1 ∨ i = 2)
+
+theorem endpoint_row (a i : Nat) :
+    subdivided a 0 i = cutGraph endpointSide 0 i := by
+  simp only [subdivided,show cycleClass a 0 = 0 by rfl,cutGraph,endpointSide]
+  unfold cycleClass
+  repeat' split
+  all_goals simp [pentagon] <;> omega
+
+theorem zero_vertex_cost {a b : Nat} {s : Nat → Bool}
+    (zero : degree (edits (subdivided a) s) (core a b) 0 = 0) :
+    SameCut (List.range (3+a+b)) s endpointSide := by
+  apply same_from_anchor 0
+  intro i hi
+  rw [block_range] at hi
+  rcases List.mem_cons.mp hi with rfl | mem
+  · simp [cutGraph]
+  · have empty := List.eq_nil_of_length_eq_zero zero
+    have e := List.filter_eq_nil_iff.mp empty i mem
+    rw [edits,endpoint_row] at e
+    symm; simpa using e
+
+theorem block_not_endpoint {a b i : Nat} (h : i ∈ leftBlock a ++ rightBlock a b) :
+    endpointSide i = false := by
+  have le : 3 ≤ i := by
+    rcases List.mem_append.mp h with l | r
+    · exact (left_limits l).1
+    · have := right_limits r; omega
+  simp [endpointSide]; omega
+
+theorem endpoint_core_cost (a b : Nat) :
+    edges (edits (subdivided a) endpointSide) (core a b) = a+b+a*b := by
+  let g := edits (subdivided a) endpointSide
+  let rest := leftBlock a ++ rightBlock a b
+  have base : edges g rest = a*b := by
+    rw [← block_edges a b]
+    apply edges_congr
+    intro i hi j hj
+    simp [g,edits,cutGraph,block_not_endpoint hi,block_not_endpoint hj]
+  have complementary : ∀ i ∈ rest, (g 1 i).toNat + (g 2 i).toNat = 1 := by
+    intro i hi
+    simp only [g,edits,cutGraph,block_not_endpoint hi,subdivided]
+    rcases ordinary_classes hi with eq | eq <;> rw [eq] <;> rfl
+  have sum (xs : List Nat) (sub : xs ⊆ rest) :
+      degree g xs 1 + degree g xs 2 = xs.length := by
+    induction xs with
+    | nil => rfl
+    | cons i xs ih =>
+      have here := complementary i (sub List.mem_cons_self)
+      have tail := ih (fun _ h => sub (List.mem_cons_of_mem _ h))
+      rw [degree_cons,degree_cons,List.length_cons]
+      omega
+  have total := sum rest (fun _ h => h)
+  have size : rest.length = a+b := by simp [rest,leftBlock,rightBlock]
+  change edges g (1 :: 2 :: rest) = _
+  rw [edges,edges,degree_cons,base,show g 1 2 = false by rfl,Bool.toNat_false]
+  omega
+
+theorem changed_split_lower {a b : Nat} (ha : 0 < a) (hb : 0 < b)
+    {s : Nat → Bool} (diff : ¬ agreesCore a b s) :
+    a+b+1 ≤ edges (edits (subdivided a) s) (List.range (3+a+b)) := by
+  have lower := different_core_cost a b s diff
+  by_cases zero : degree (edits (subdivided a) s) (core a b) 0 = 0
+  · rw [same_cost (zero_vertex_cost zero),block_range]
+    change _ ≤ edges _ (0 :: core a b)
+    rw [edges,endpoint_core_cost]
+    have pos := Nat.mul_pos ha hb
+    omega
+  · rw [block_range]
+    change _ ≤ edges _ (0 :: core a b)
+    rw [edges]
+    omega
+
+def OptimalSplit (a b : Nat) (s : Nat → Bool) : Prop :=
+  edges (edits (subdivided a) s) (List.range (3+a+b)) = min a b + 2
+
+theorem optimal_keeps_core {a b : Nat} (ha : 0 < a) (hb : 0 < b)
+    (big : 2 ≤ max a b) {s : Nat → Bool} (opt : OptimalSplit a b s) :
+    agreesCore a b s := by
+  apply Classical.byContradiction
+  intro diff
+  have lower := changed_split_lower ha hb diff
+  unfold OptimalSplit at opt
+  omega
+
+theorem optimal_split_iff {a b : Nat} (ha : 0 < a) (hb : 0 < b)
+    (big : 2 ≤ max a b) (s : Nat → Bool) :
+    OptimalSplit a b s ↔ agreesCore a b s ∧
+      (if s 0 = s 1 then b else a) = min a b := by
+  constructor
+  · intro opt
+    have h := optimal_keeps_core ha hb big opt
+    exact ⟨h,Nat.add_right_cancel ((aligned_cost a b s h).symm.trans opt)⟩
+  · rintro ⟨h,eq⟩
+    unfold OptimalSplit
+    rw [aligned_cost _ _ _ h,eq]
+
+theorem same_extension {a b : Nat} {s t : Nat → Bool}
+    (hs : agreesCore a b s) (ht : agreesCore a b t)
+    (same : cutGraph s 1 0 = cutGraph t 1 0) :
+    SameCut (List.range (3+a+b)) s t := by
+  apply same_from_anchor 1
+  intro i hi
+  rw [block_range] at hi
+  rcases List.mem_cons.mp hi with rfl | mem
+  · exact same
+  · have one : 1 ∈ core a b := List.mem_cons_self
+    exact (hs 1 one i mem).trans (ht 1 one i mem).symm
+
+theorem unequal_unique {a b : Nat} (ha : 0 < a) (hb : 0 < b) (ne : a ≠ b)
+    {s : Nat → Bool} (opt : OptimalSplit a b s) :
+    SameCut (List.range (3+a+b)) s (cheaperSide a b) := by
+  obtain ⟨h,eq⟩ := (optimal_split_iff ha hb (by omega) s).mp opt
+  apply same_extension h (cheaper_agrees a b)
+  change (s 1 != s 0) = (true != decide (b ≤ a))
+  split at eq
+  · next e =>
+      rw [e,decide_eq_true (show b ≤ a by omega)]
+      simp
+  · next e =>
+      rw [decide_eq_false (show ¬ b ≤ a by omega)]
+      simp [Ne.symm e]
+
+theorem equal_optimal (k : Nat) (s : Nat → Bool) (h : agreesCore k k s) :
+    OptimalSplit k k s := by
+  unfold OptimalSplit
+  rw [aligned_cost _ _ _ h]
+  simp
+
+theorem equal_distinct (k : Nat) :
+    ¬ SameCut (List.range (3+k+k)) (naturalSide k) (cheaperSide k k) := by
+  intro eq
+  have h := eq 0 (by simp; omega) 1 (by simp; omega)
+  change (false != true) = (decide (k ≤ k) != true) at h
+  simp at h
+
+theorem optimal_unique_iff {a b : Nat} (ha : 0 < a) (hb : 0 < b) :
+    (∀ s, OptimalSplit a b s → SameCut (List.range (3+a+b)) s (cheaperSide a b)) ↔ a ≠ b := by
+  constructor
+  · intro all eq
+    subst b
+    exact equal_distinct a (all _ (equal_optimal a _ (fun _ _ _ _ => rfl)))
+  · intro ne _ opt
+    exact unequal_unique ha hb ne opt
+
+theorem equal_two_cuts {k : Nat} (big : 2 ≤ k) {s : Nat → Bool}
+    (opt : OptimalSplit k k s) :
+    SameCut (List.range (3+k+k)) s (naturalSide k) ∨
+    SameCut (List.range (3+k+k)) s (cheaperSide k k) := by
+  have h := optimal_keeps_core (by omega) (by omega) (by omega) opt
+  cases e : cutGraph s 1 0 with
+  | false =>
+    right
+    apply same_extension h (cheaper_agrees k k)
+    rw [e]
+    change false = (true != decide (k ≤ k))
+    simp
+  | true =>
+    left
+    exact same_extension h (fun _ _ _ _ => rfl) e
+
+def fiveAssignments : List (Bool × Bool × Bool × Bool) :=
+  [false,true].flatMap fun a => [false,true].flatMap fun b =>
+    [false,true].flatMap fun c => [false,true].map fun d => (a,b,c,d)
+
+def anchoredFive (p : Bool × Bool × Bool × Bool) : Nat → Bool :=
+  coloring false p.1 p.2.1 p.2.2.1 p.2.2.2
+
+def bestFive := fiveAssignments.filter fun p =>
+  decide (edges (edits (subdivided 1) (anchoredFive p)) (List.range 5) = 3)
+
+theorem bestFive_count : bestFive.length = 5 ∧ bestFive.Nodup := by decide
+
+def encodeFive (s : Nat → Bool) :=
+  (cutGraph s 0 1,cutGraph s 0 2,cutGraph s 0 3,cutGraph s 0 4)
+
+theorem anchored_rep (s : Nat → Bool) :
+    SameCut (List.range 5) s (anchoredFive (encodeFive s)) := by
+  apply same_from_anchor 0
+  intro i hi
+  have lt := List.mem_range.mp hi
+  have cases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
+  rcases cases with rfl | rfl | rfl | rfl | rfl <;>
+    simp [cutGraph,anchoredFive,encodeFive,coloring]
+
+theorem anchored_injective (p q : Bool × Bool × Bool × Bool)
+    (h : SameCut (List.range 5) (anchoredFive p) (anchoredFive q)) : p = q := by
+  have a := h 0 (by decide) 1 (by decide)
+  have b := h 0 (by decide) 2 (by decide)
+  have c := h 0 (by decide) 3 (by decide)
+  have d := h 0 (by decide) 4 (by decide)
+  simp [cutGraph,anchoredFive,coloring] at a b c d
+  exact Prod.ext a (Prod.ext b (Prod.ext c d))
+
+theorem bestFive_spec (p : Bool × Bool × Bool × Bool) :
+    p ∈ bestFive ↔ OptimalSplit 1 1 (anchoredFive p) := by
+  have all : ∀ q : Bool × Bool × Bool × Bool, q ∈ fiveAssignments := by
+    rintro ⟨a,b,c,d⟩
+    cases a <;> cases b <;> cases c <;> cases d <;> decide
+  rw [bestFive,List.mem_filter,decide_eq_true_eq,and_iff_right (all p)]
+  rfl
+
+theorem bestFive_complete (s : Nat → Bool) :
+    OptimalSplit 1 1 s ↔ encodeFive s ∈ bestFive := by
+  rw [bestFive_spec]
+  unfold OptimalSplit
+  rw [same_cost (anchored_rep s)]
+
 end Extremal
