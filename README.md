@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact disk packing on the least common denominator grid | How far can reducing each point shrink the grid? |
+| Geometry | Smallest exact integer grid for arbitrary rational centers | Can invalid inputs be rejected without a global grid? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -661,9 +661,15 @@ The theorem `checkAt_iff` applies to every positive common multiple of the recor
 
 For four corners encoded with denominators 6, 10, 15 and 30, the product is 27,000 and the LCM is 30. The factor of 900 measures a reduction in coordinate scale, not a measured runtime speedup. Here every numerator pair is divisible by its denominator, so reducing the input first would even permit a grid of scale 1.
 
+### Minimality among all exact integer grids
+
+For a center (a/n,b/n), set g = gcd(n,a,b). Dividing all three entries by g preserves the center. For example (9/6,12/6) becomes (3/2,4/2). Reducing the two coordinates jointly keeps a single denominator per point.
+
+Why must every exact scale d be a multiple of n/g? If both coordinates land on the integer lattice, n divides da and db. It also divides dn, so it divides gcd(dn,da,db) = dg. Cancelling g gives the claim. Conversely, every multiple of n/g works. The theorem `smallest_exact_grid` combines these local requirements by taking their LCM. No packing feasibility hypothesis is needed. The Boolean identity `reduced_eq` proves that simplification also preserves the checker result for rejected lists.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,697 nonblank lines and 1,110 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,830 nonblank lines and 1,127 theorem declarations including private lemmas.
 
 ```sh
 lake build

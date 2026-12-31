@@ -3874,4 +3874,158 @@ theorem mixed_optimal : fractionValid mixedCorners ∧ mixedCorners.length = 4 :
 theorem interior_rejected :
     checkFraction [⟨(2,2),2,by decide⟩,⟨(8,3),3,by decide⟩] = false := by decide
 
+def contentFactor (p : FractionCenter) : Int :=
+  Int.gcd p.den (Int.gcd p.num.1 p.num.2 : Int)
+
+theorem factor_den (p : FractionCenter) : contentFactor p ∣ p.den :=
+  Int.gcd_dvd_left
+
+theorem factor_coords (p : FractionCenter) :
+    contentFactor p ∣ p.num.1 ∧ contentFactor p ∣ p.num.2 := by
+  have h : contentFactor p ∣ (Int.gcd p.num.1 p.num.2 : Int) := Int.gcd_dvd_right
+  exact ⟨Int.dvd_trans h Int.gcd_dvd_left,Int.dvd_trans h Int.gcd_dvd_right⟩
+
+theorem factor_positive (p : FractionCenter) : 0 < contentFactor p := by
+  have nn : 0 ≤ contentFactor p := by unfold contentFactor; omega
+  obtain ⟨k,hk⟩ := factor_den p
+  have pos := p.positive
+  apply Classical.byContradiction
+  intro h
+  rw [show contentFactor p = 0 by omega,Int.zero_mul] at hk
+  omega
+
+def reduceCenter (p : FractionCenter) : FractionCenter where
+  num := quotientPoint (contentFactor p) p.num
+  den := p.den / contentFactor p
+  positive := Int.ediv_pos_of_pos_of_dvd p.positive (Int.le_of_lt (factor_positive p)) (factor_den p)
+
+theorem recover_den (p : FractionCenter) :
+    (reduceCenter p).den * contentFactor p = p.den :=
+  Int.ediv_mul_cancel (factor_den p)
+
+theorem recover_coords (p : FractionCenter) :
+    dilate (contentFactor p) (reduceCenter p).num = p.num := by
+  obtain ⟨hx,hy⟩ := factor_coords p
+  apply Prod.ext
+  · change contentFactor p * (p.num.1 / contentFactor p) = p.num.1
+    rw [Int.mul_comm,Int.ediv_mul_cancel hx]
+  · change contentFactor p * (p.num.2 / contentFactor p) = p.num.2
+    rw [Int.mul_comm,Int.ediv_mul_cancel hy]
+
+theorem covers_reduce {ps : List FractionCenter} {d : Int} (h : CoversGrid ps d) :
+    CoversGrid (ps.map reduceCenter) d := by
+  refine ⟨h.1,?_⟩
+  intro q hq
+  obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hq
+  obtain ⟨k,hk,eq⟩ := h.2 p hp
+  exact ⟨contentFactor p*k,Int.mul_pos (factor_positive p) hk,by
+    rw [← Int.mul_assoc,recover_den,eq]⟩
+
+theorem reduce_on_grid {ps : List FractionCenter} {d : Int} (h : CoversGrid ps d)
+    {p : FractionCenter} (hp : p ∈ ps) :
+    onGrid d (reduceCenter p) = onGrid d p := by
+  obtain ⟨k,_,eq⟩ := h.2 p hp
+  have alt : d = (reduceCenter p).den * (contentFactor p * k) := by
+    rw [← Int.mul_assoc,recover_den,eq]
+  unfold onGrid
+  rw [show d / (reduceCenter p).den = contentFactor p * k by
+        rw [alt,Int.mul_ediv_cancel_left _ (Int.ne_of_gt (reduceCenter p).positive)],
+      eq,Int.mul_ediv_cancel_left k (Int.ne_of_gt p.positive),
+      Int.mul_comm (contentFactor p) k,← dilate_comp,recover_coords]
+
+theorem reduce_check_at {ps : List FractionCenter} {d : Int} (h : CoversGrid ps d) :
+    checkAt (ps.map reduceCenter) d = checkAt ps d := by
+  unfold checkAt
+  have e : ps.map (onGrid d ∘ reduceCenter) = ps.map (onGrid d) :=
+    List.map_congr_left (fun _ hp => reduce_on_grid h hp)
+  rw [List.map_map,e]
+
+theorem reduce_valid (ps : List FractionCenter) :
+    fractionValid (ps.map reduceCenter) ↔ fractionValid ps := by
+  have h := least_covers ps
+  rw [← checkAt_iff _ (covers_reduce h),reduce_check_at h,checkAt_iff _ h]
+
+def reducedCheck (ps : List FractionCenter) := compactCheck (ps.map reduceCenter)
+
+theorem reduced_eq (ps : List FractionCenter) :
+    reducedCheck ps = checkFraction ps := by
+  have eq : reducedCheck ps = true ↔ checkFraction ps = true := by
+    rw [reducedCheck,compact_eq,fraction_check_iff,reduce_valid,fraction_check_iff]
+  cases h : reducedCheck ps <;> cases g : checkFraction ps <;> simp_all
+
+theorem reduced_scale_le (ps : List FractionCenter) :
+    leastGrid (ps.map reduceCenter) ≤ leastGrid ps := by
+  have := least_minimal (covers_reduce (least_covers ps))
+  omega
+
+theorem shared_reduced :
+    leastGrid (sharedFactors.map reduceCenter) = 1 ∧ reducedCheck sharedFactors = true := by
+  decide
+
+theorem partial_reduction :
+    let p : FractionCenter := ⟨(9,12),6,by decide⟩
+    (reduceCenter p).den = 2 ∧ (reduceCenter p).num = (3,4) := by decide
+
+def ExactScale (ps : List FractionCenter) (d : Int) : Prop :=
+  0 < d ∧ ∀ p ∈ ps, ∃ x : Point, dilate p.den x = dilate d p.num
+
+theorem reduced_realizes {ps : List FractionCenter} {d : Int}
+    (h : CoversGrid (ps.map reduceCenter) d) : ExactScale ps d := by
+  refine ⟨h.1,?_⟩
+  intro p hp
+  refine ⟨onGrid d (reduceCenter p),?_⟩
+  have eq := grid_exact h (List.mem_map_of_mem hp)
+  calc
+    _ = dilate (contentFactor p) (dilate (reduceCenter p).den (onGrid d (reduceCenter p))) := by
+      rw [dilate_comp,Int.mul_comm (contentFactor p),recover_den]
+    _ = dilate d p.num := by
+      rw [eq,dilate_comp,Int.mul_comm (contentFactor p),← dilate_comp,recover_coords]
+
+theorem exact_factor {p : FractionCenter} {x : Point} {d : Int} (hd : 0 < d)
+    (eq : dilate p.den x = dilate d p.num) :
+    ∃ k : Int, 0 < k ∧ d = (reduceCenter p).den * k := by
+  have h1 := congrArg Prod.fst eq
+  have h2 := congrArg Prod.snd eq
+  change p.den * x.1 = d * p.num.1 at h1
+  change p.den * x.2 = d * p.num.2 at h2
+  have cross (a b : Int) (e : p.den*a = d*b) : p.den.natAbs ∣ d.natAbs*b.natAbs := by
+    refine ⟨a.natAbs,?_⟩
+    rw [← Int.natAbs_mul,← Int.natAbs_mul,e]
+  have dvd := Nat.dvd_gcd (Nat.dvd_mul_left p.den.natAbs d.natAbs)
+    (Nat.dvd_gcd (cross _ _ h1) (cross _ _ h2))
+  rw [Nat.gcd_mul_left d.natAbs p.num.1.natAbs, Nat.gcd_mul_left] at dvd
+  obtain ⟨k,hk⟩ := dvd
+  have aux : d * contentFactor p = p.den * (k : Int) := by
+    unfold contentFactor Int.gcd
+    have castAbs (n : Nat) : (n : Int).natAbs = n := rfl
+    simp only [castAbs]
+    have e := congrArg (fun n : Nat => (n : Int)) hk
+    have pos := p.positive
+    simp only [Int.natCast_mul] at e
+    rw [show (d.natAbs : Int) = d by omega,
+      show (p.den.natAbs : Int) = p.den by omega] at e
+    exact e
+  have pos := factor_positive p
+  have finalEq : d = (reduceCenter p).den * (k : Int) := by
+    apply Int.eq_of_mul_eq_mul_left (Int.ne_of_gt pos)
+    rw [Int.mul_comm _ d,aux,← Int.mul_assoc,Int.mul_comm (contentFactor p),recover_den]
+  refine ⟨k,?_,finalEq⟩
+  by_cases hk0 : k = 0
+  · simp [hk0] at finalEq
+    omega
+  · omega
+
+theorem exact_iff_reduced {ps : List FractionCenter} {d : Int} :
+    ExactScale ps d ↔ CoversGrid (ps.map reduceCenter) d := by
+  refine ⟨fun h => ⟨h.1,?_⟩,reduced_realizes⟩
+  intro q hq
+  obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hq
+  obtain ⟨x,hx⟩ := h.2 p hp
+  exact exact_factor h.1 hx
+
+theorem smallest_exact_grid (ps : List FractionCenter) :
+    ExactScale ps (leastGrid (ps.map reduceCenter) : Int) ∧
+    ∀ d, ExactScale ps d → (leastGrid (ps.map reduceCenter) : Int) ≤ d :=
+  ⟨reduced_realizes (least_covers _),fun _ h => least_minimal (exact_iff_reduced.mp h)⟩
+
 end Packing
