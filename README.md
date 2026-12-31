@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | First discovery probabilities in the presence of other centers | Can pairwise probabilities give the full expected cost? |
+| Geometry | Exact grouping cost as a sum of pairwise indicators | Can we sum these charges across labeled shuffles? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -917,9 +917,15 @@ Choose two distinct occupied centers A and B with m and n records. In a uniform 
 
 Theorem `first_eligible_mass` treats an arbitrary Boolean eligibility test and natural-valued score. If K records qualify and their scores sum to S, multiplying the total first-eligible score over all N! labeled orders by K gives N! times S. The score is zero when no record qualifies. Theorem `pair_race` specializes the test to membership in either center and awards one point for A. Division to obtain a probability requires K positive.
 
+### From pairwise discovery to comparison counts
+
+Read A, B, A, C in scan order. The ranks of the four records are 1, 2, 1 and 3. Their sum is 7. Opening the three occupied centers saves three tests, leaving 4 actual comparisons. Equivalently, A contributes to all four records, B to the records from B and C, and C only to itself.
+
+Theorem `partition_precedence` shows that flattening the grouped rows preserves which of any two centers was discovered first. Theorem `comparison_decomposition` sums those pairwise indicators over every occupied center and every record, counting a center as preceding itself. Subtract the occupied center count to recover the exact comparison counter. This identity holds for individual inputs without a probability assumption.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,286 nonblank lines and 1,572 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,418 nonblank lines and 1,579 theorem declarations including private lemmas.
 
 ```sh
 lake build
