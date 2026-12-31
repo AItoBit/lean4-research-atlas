@@ -6502,7 +6502,7 @@ theorem winning_pair_blocked {xs pair : List PrizeDisk} {p q y : PrizeDisk} {d :
     · exact hy
   obtain ⟨zs,sz,ez⟩ := subset_reorder (prize_nodup triple) all
   have mem := (prize_choices _ _).mpr ⟨sz,prize_reorder ez.symm triple⟩
-  have lt : pair.length < zs.length := by rw [perm.length_eq,ez.length_eq]; decide
+  have lt : pair.length < zs.length := by simp [perm.length_eq,ez.length_eq]
   obtain ⟨x,hx,out⟩ := best_escapes pos best mem lt
   exact out (ez.mem_iff.mpr (by
     have h := perm.mem_iff.mp hx
