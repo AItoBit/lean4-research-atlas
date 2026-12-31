@@ -3072,4 +3072,169 @@ theorem phases_disjoint (s a b x : Nat) (early : x ∈ cacheCandidates s a) :
   have le := ((candidates_mem _ b x).mp late).1
   omega
 
+abbrev Layers := List (List Nat)
+
+def materialize : Layers → List Nat
+  | [] => []
+  | block :: older => materialize older ++ block
+
+def pushLayer (old : Layers) : List Nat → Layers
+  | [] => old
+  | x :: xs => (x :: xs) :: old
+
+theorem materialize_push (old : Layers) (fresh : List Nat) :
+    materialize (pushLayer old fresh) = materialize old ++ fresh := by
+  cases fresh <;> simp [pushLayer,materialize]
+
+theorem push_preserves_tail (old : Layers) (fresh : List Nat) (ne : fresh ≠ []) :
+    (pushLayer old fresh).tail = old := by
+  cases fresh with
+  | nil => contradiction
+  | cons => rfl
+
+theorem push_size (old : Layers) (fresh : List Nat) :
+    (pushLayer old fresh).length ≤ old.length + 1 := by
+  cases fresh <;> simp [pushLayer]
+
+def markLayers : Layers → List Nat → List Nat
+  | [], xs => xs
+  | block :: older, xs => markBlock block (markLayers older xs)
+
+theorem mark_append (a b xs : List Nat) :
+    markBlock (a ++ b) xs = markBlock b (markBlock a xs) := by
+  induction a generalizing xs with
+  | nil => rfl
+  | cons p ps ih => rw [List.cons_append,markBlock,markBlock,ih]
+
+theorem markLayers_eq (layers : Layers) (xs : List Nat) :
+    markLayers layers xs = markBlock (materialize layers) xs := by
+  induction layers with
+  | nil => rfl
+  | cons block old ih => rw [markLayers,materialize,mark_append,ih]
+
+structure LayerCache (s : Nat) where
+  layers : Layers
+  valid : materialize layers = basePrimes s
+
+namespace LayerCache
+
+variable {s : Nat}
+
+def read (cache : LayerCache s) (start len : Nat) :=
+  markLayers cache.layers (List.range' start len)
+
+theorem read_eq (cache : LayerCache s) (start len : Nat) :
+    cache.read start len = segment (basePrimes s) start len := by
+  rw [read,markLayers_eq,cache.valid,segment]
+
+def additions (cache : LayerCache s) :=
+  cache.read (frontier s) (frontier (s+s) - frontier s)
+
+def grow (cache : LayerCache s) (lo : 2 ≤ s) : LayerCache (s+s) where
+  layers := pushLayer cache.layers cache.additions
+  valid := by
+    rw [materialize_push,cache.valid,additions,read_eq]
+    exact extendBase_correct lo
+
+theorem grow_size (cache : LayerCache s) (lo : 2 ≤ s) :
+    (cache.grow lo).layers.length ≤ cache.layers.length + 1 :=
+  push_size _ _
+
+theorem grow_empty (cache : LayerCache s) (lo : 2 ≤ s) (h : cache.additions = []) :
+    (cache.grow lo).layers = cache.layers := by
+  change pushLayer cache.layers cache.additions = _
+  rw [h,pushLayer]
+
+theorem grow_tail (cache : LayerCache s) (lo : 2 ≤ s) (h : cache.additions ≠ []) :
+    (cache.grow lo).layers.tail = cache.layers :=
+  push_preserves_tail _ _ h
+
+theorem window_eq (cache : LayerCache s) (lo : 2 ≤ s) :
+    (cache.grow lo).read s s = window s s :=
+  (cache.grow lo).read_eq s s
+
+def initial : LayerCache 2 where
+  layers := []
+  valid := by
+    rw [base_prefix (by decide : 2 ≤ 2),frontier,initial_root]
+    decide
+
+end LayerCache
+
+theorem layer_progress {s i : Nat} (lo : 2 ≤ s) (cache : LayerCache s)
+    (miss : ((cache.grow lo).read s s)[i]? = none) :
+    rankBound (primeBelow (s+s) + (i-((cache.grow lo).read s s).length)) - (s+s) <
+      rankBound (primeBelow s+i) - s := by
+  rw [cache.window_eq lo] at miss ⊢
+  exact window_progress lo miss
+
+def layerSearch (s i : Nat) (lo : 2 ≤ s) (cache : LayerCache s) : Nat :=
+  let next := cache.grow lo
+  let part := next.read s s
+  match _h : part[i]? with
+  | some p => p
+  | none => layerSearch (s+s) (i-part.length) (by omega) next
+termination_by rankBound (primeBelow s+i) - s
+decreasing_by exact layer_progress lo cache _h
+
+theorem layerSearch_eq (s i : Nat) (lo : 2 ≤ s) (cache : LayerCache s) :
+    layerSearch s i lo cache = resumePrime s i lo := by
+  rw [layerSearch,resumePrime,cache.window_eq lo]
+  cases h : (window s s)[i]? with
+  | some p => rfl
+  | none => exact layerSearch_eq (s+s) (i-(window s s).length) (by omega) (cache.grow lo)
+termination_by rankBound (primeBelow s+i) - s
+decreasing_by
+  rename_i miss
+  exact window_progress lo miss
+
+def layeredPrime (i : Nat) := layerSearch 2 i (by decide) LayerCache.initial
+
+theorem layeredPrime_correct (i : Nat) : layeredPrime i = nthPrime i := by
+  rw [layeredPrime,layerSearch_eq]
+  exact streaming_correct i
+
+theorem mark_commute (a b xs : List Nat) :
+    markBlock a (markBlock b xs) = markBlock b (markBlock a xs) := by
+  rw [← mark_append,← mark_append,markBlock_filter,markBlock_filter]
+  apply List.filter_congr
+  intro x _
+  rw [survivesBlock,survivesBlock,List.all_append,List.all_append,Bool.and_comm]
+
+theorem layer_permutation {a b : Layers} (perm : a.Perm b) (xs : List Nat) :
+    markLayers a xs = markLayers b xs := by
+  induction perm with
+  | nil => rfl
+  | cons block _ ih => rw [markLayers,markLayers,ih]
+  | swap x y rest => exact mark_commute y x (markLayers rest xs)
+  | trans _ _ left right => exact left.trans right
+
+def newestFirst : Layers → List Nat → List Nat
+  | [], xs => xs
+  | block :: older, xs => newestFirst older (markBlock block xs)
+
+theorem newestFirst_eq (layers : Layers) (xs : List Nat) :
+    newestFirst layers xs = markLayers layers xs := by
+  induction layers generalizing xs with
+  | nil => rfl
+  | cons block older ih =>
+    rw [newestFirst,ih,markLayers,markLayers_eq,markLayers_eq,mark_commute]
+
+theorem layer_split (newer older : Layers) (xs : List Nat) :
+    markLayers (newer ++ older) xs = markLayers newer (markLayers older xs) := by
+  induction newer with
+  | nil => rfl
+  | cons b bs ih => rw [List.cons_append,markLayers,ih,markLayers]
+
+theorem mark_idempotent (ps xs : List Nat) :
+    markBlock ps (markBlock ps xs) = markBlock ps xs := by
+  rw [markBlock_filter,markBlock_filter,List.filter_filter]
+  apply List.filter_congr
+  intro x _
+  simp
+
+theorem repeated_layer (block : List Nat) (old : Layers) (xs : List Nat) :
+    markLayers (block :: block :: old) xs = markLayers (block :: old) xs :=
+  mark_idempotent block (markLayers old xs)
+
 end Primes

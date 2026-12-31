@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Exact cache savings and disjoint candidate intervals | Can cache updates avoid copying the old prime list? |
+| Primes | A block cache preserves results under arbitrary traversal order | Can independently filtered blocks be combined by intersection? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -147,9 +147,15 @@ Starting at s above one, r cache expansions cover exactly the integers above flo
 
 At index 999 the 12 windows examine 89 auxiliary candidates and keep 24 primes. Rebuilding each base separately would examine 289 positions. Theorem cache_savings accounts for the difference of 200 reused positions. The comparison excludes the main windows, arithmetic operations and list copying.
 
+### Persistent prime blocks
+
+The alternative layeredPrime prepends each nonempty extension as one block. The existing list becomes the tail of the new list. Empty extensions leave the list unchanged. The search reads blocks without flattening them. A separate materialization function specifies their contents in the proof. Theorem layeredPrime_correct proves agreement with nthPrime on every input.
+
+Theorem layer_permutation proves that changing block order preserves the survivor list. Theorem repeated_layer handles a duplicate block, and newestFirst_eq verifies an alternative traversal. These claims concern the functional representation and output. Physical allocation and elapsed time have not been measured.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,997 nonblank lines and 397 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,128 nonblank lines and 416 theorem declarations including private lemmas.
 
 ```sh
 lake build
