@@ -2409,4 +2409,124 @@ theorem supported_optima (n : Nat) :
     (supportedRun (initialDomains n) ∅).1 = (optima n).length :=
   (supportedRun_correct _ consistent_empty).1.trans (domain_count_eq n)
 
+def passesSupport (ds : Domains) := !((supportPass ds).any List.isEmpty)
+
+theorem failed_support {ds : Domains} (h : passesSupport ds = false) :
+    domainCount ds = 0 := by
+  have hit : (supportPass ds).any List.isEmpty = true := by
+    unfold passesSupport at h
+    cases e : (supportPass ds).any List.isEmpty <;> simp_all
+  simp only [List.any_eq_true,List.isEmpty_iff] at hit
+  obtain ⟨xs,hx,rfl⟩ := hit
+  rw [← pass_count ds]
+  exact domain_dead _ hx
+
+def viable : Nat → Domains → Bool
+  | 0, ds => passesSupport ds
+  | _+1, [] => true
+  | k+1, xs :: rest =>
+    passesSupport (xs :: rest) && xs.any (fun p => viable k (restrictAfter p rest))
+
+theorem viable_weaken (k : Nat) (ds : Domains) (h : viable (k+1) ds = true) :
+    viable k ds = true := by
+  induction k generalizing ds with
+  | zero =>
+    cases ds with
+    | nil => rfl
+    | cons xs rest => rw [viable,Bool.and_eq_true] at h; exact h.1
+  | succ k ih =>
+    cases ds with
+    | nil => rfl
+    | cons xs rest =>
+      rw [viable,Bool.and_eq_true,List.any_eq_true] at h ⊢
+      obtain ⟨ok,p,hp,next⟩ := h
+      exact ⟨ok,p,hp,ih _ next⟩
+
+theorem viable_mono {k m : Nat} (le : k ≤ m) (ds : Domains) :
+    viable m ds = true → viable k ds = true := by
+  induction le with
+  | refl => exact id
+  | step _ ih => exact fun h => ih (viable_weaken _ _ h)
+
+theorem failed_probe (k : Nat) (ds : Domains) (h : viable k ds = false) :
+    domainCount ds = 0 := by
+  induction k generalizing ds with
+  | zero => exact failed_support h
+  | succ k ih =>
+    cases ds with
+    | nil => simp [viable] at h
+    | cons xs rest =>
+      cases e : passesSupport (xs :: rest) with
+      | false => exact failed_support e
+      | true =>
+        simp only [viable,e,Bool.true_and,List.any_eq_false] at h
+        rw [domainCount]
+        apply weight_zero
+        intro p hp
+        exact ih _ (Bool.eq_false_iff.mpr (h p hp))
+
+theorem weight_positive {α : Type} (xs : List α) (w : α → Nat)
+    {x : α} (hx : x ∈ xs) (pos : 0 < w x) : 0 < totalWeight xs w := by
+  induction xs with
+  | nil => simp at hx
+  | cons y ys ih =>
+    change 0 < w y + totalWeight ys w
+    rcases List.mem_cons.mp hx with rfl | mem
+    · omega
+    · have h := ih mem
+      omega
+
+theorem full_probe_positive (k : Nat) (ds : Domains) (bound : ds.length ≤ k)
+    (h : viable k ds = true) : 0 < domainCount ds := by
+  induction k generalizing ds with
+  | zero =>
+    have eq := List.eq_nil_of_length_eq_zero (Nat.eq_zero_of_le_zero bound)
+    rw [eq,domainCount]
+    decide
+  | succ k ih =>
+    cases ds with
+    | nil => rw [domainCount]; decide
+    | cons xs rest =>
+      rw [viable,Bool.and_eq_true,List.any_eq_true] at h
+      obtain ⟨_,p,hp,next⟩ := h
+      rw [domainCount]
+      exact weight_positive _ _ hp (ih _ (by simpa [restrictAfter] using bound) next)
+
+theorem full_probe_iff (k : Nat) (ds : Domains) (bound : ds.length ≤ k) :
+    viable k ds = true ↔ 0 < domainCount ds := by
+  refine ⟨full_probe_positive k ds bound,fun pos => ?_⟩
+  cases h : viable k ds with
+  | true => rfl
+  | false =>
+    have eq := failed_probe k ds h
+    omega
+
+def probeHead (k : Nat) (xs : List Point) (rest : Domains) :=
+  xs.filter fun p => viable k (restrictAfter p rest)
+
+theorem probeHead_count (k : Nat) (xs : List Point) (rest : Domains) :
+    domainCount (probeHead k xs rest :: rest) = domainCount (xs :: rest) := by
+  rw [domainCount,domainCount,probeHead,weight_filter]
+  apply weight_congr
+  intro p _
+  split
+  · rfl
+  · next h => exact (failed_probe _ _ (Bool.eq_false_iff.mpr h)).symm
+
+theorem probeHead_complete (k : Nat) (xs : List Point) (rest : Domains)
+    (bound : rest.length ≤ k) (p : Point) :
+    p ∈ probeHead k xs rest ↔ p ∈ xs ∧ 0 < domainCount (restrictAfter p rest) := by
+  rw [probeHead,List.mem_filter,full_probe_iff _ _ (by simpa [restrictAfter])]
+
+def threeSeats : Domains := List.replicate 4 [(0,0),(2,0),(4,0)]
+
+theorem twoSeats_threshold : viable 0 twoSeats = true ∧ viable 1 twoSeats = false := by
+  decide
+
+theorem threeSeats_threshold : viable 1 threeSeats = true ∧ viable 2 threeSeats = false := by
+  decide
+
+theorem threeSeats_impossible : domainCount threeSeats = 0 :=
+  failed_probe 2 threeSeats threeSeats_threshold.2
+
 end Packing

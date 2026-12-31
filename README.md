@@ -414,9 +414,15 @@ A candidate needs a compatible partner in every other list. Packing.support_head
 
 One pass on tripleA leaves just (0,0), (0,2) and (2,1). On tripleB the first list has no support in the third, and all lists become empty. The converse fails for three copies of [(0,0),(2,0)]. Each option has a partner in both other lists, but the two partners must coincide. Packing.local_support_insufficient proves this fixed point has zero solutions. Packing.supportedRun therefore finishes with the exact domain solver.
 
+### Bounded lookahead
+
+Packing.viable at depth zero tests for empty lists after one support pass. Each additional level branches on a first-list choice, removes conflicting options from all other lists and repeats the test. Packing.failed_probe certifies zero solutions on rejection. Packing.viable_mono proves that rejection persists at greater depth. Packing.full_probe_iff gives an exact existence decision once depth reaches the number of lists. Packing.probeHead_count proves that filtering first-list choices this way preserves the exact count even at smaller depths.
+
+For three copies of [(0,0),(2,0)] the first rejection occurs at depth one. For four copies of [(0,0),(2,0),(4,0)] it occurs at depth two. The kernel checks both thresholds. These examples concern abstract candidate lists.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,490 nonblank lines and 800 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,594 nonblank lines and 812 theorem declarations including private lemmas.
 
 ```sh
 lake build
