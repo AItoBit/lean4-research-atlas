@@ -321,4 +321,222 @@ theorem extremal_partition (sym : SymmetricOn e vs) (free : NoTriangles e vs)
   obtain ⟨side,a,b⟩ := stability_partition sym free (k := 0) (by omega)
   exact ⟨side,a,by omega⟩
 
+def cutGraph (s : Nat → Bool) : Graph := fun x y => s x != s y
+
+def missing (g : Graph) (s : Nat → Bool) : Graph :=
+  fun x y => cutGraph s x y && !g x y
+
+def internal (g : Graph) (s : Nat → Bool) : Graph :=
+  fun x y => !cutGraph s x y && g x y
+
+def edits (g : Graph) (s : Nat → Bool) : Graph :=
+  fun x y => g x y != cutGraph s x y
+
+theorem degree_cons (g : Graph) (x y : Nat) (ys : List Nat) :
+    degree g (y :: ys) x = (g x y).toNat + degree g ys x := by
+  cases h : g x y <;> simp [degree,List.filter_cons,h,Nat.add_comm]
+
+theorem edge_identity (a b f g : Graph)
+    (eq : ∀ x y, (a x y).toNat + (b x y).toNat = (f x y).toNat + (g x y).toNat)
+    (xs : List Nat) : edges a xs + edges b xs = edges f xs + edges g xs := by
+  have row : ∀ x ys, degree a ys x + degree b ys x = degree f ys x + degree g ys x := by
+    intro x ys
+    induction ys with
+    | nil => rfl
+    | cons y ys ih =>
+      simp only [degree_cons]
+      have h := eq x y
+      omega
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    simp only [edges]
+    have h := row x xs
+    omega
+
+theorem edit_count (g : Graph) (s : Nat → Bool) (xs : List Nat) :
+    edges (edits g s) xs = edges (missing g s) xs + edges (internal g s) xs := by
+  let empty : Graph := fun _ _ => false
+  have zero := independent_edges empty xs (fun _ _ _ _ => rfl)
+  rw [← Nat.add_zero (edges (edits g s) xs),← zero]
+  apply edge_identity
+  intro x y
+  unfold edits missing internal empty
+  cases g x y <;> cases cutGraph s x y <;> rfl
+
+theorem cut_balance (g : Graph) (s : Nat → Bool) (xs : List Nat) :
+    edges g xs + edges (missing g s) xs =
+      edges (cutGraph s) xs + edges (internal g s) xs := by
+  apply edge_identity
+  intro x y
+  unfold missing internal
+  cases g x y <;> cases cutGraph s x y <;> rfl
+
+theorem cut_size (s : Nat → Bool) (xs : List Nat) :
+    edges (cutGraph s) xs =
+      (xs.filter s).length * (xs.filter (fun y => !s y)).length := by
+  induction xs with
+  | nil => simp [edges]
+  | cons x xs ih =>
+    rw [edges,ih,degree]
+    unfold cutGraph
+    cases h : s x <;>
+      simp [cutGraph,List.filter_cons,h,Nat.succ_mul,Nat.mul_succ] <;> first | exact Nat.add_comm _ _ | omega
+
+theorem internal_size (g : Graph) (s : Nat → Bool) (xs : List Nat) :
+    edges (internal g s) xs =
+      edges g (xs.filter s) + edges g (xs.filter (fun y => !s y)) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [edges,ih]
+    unfold internal cutGraph
+    cases h : s x <;>
+      simp [List.filter_cons,h,edges,degree,List.filter_filter,internal,cutGraph,
+        Bool.and_comm] <;> omega
+
+theorem cut_bound (s : Nat → Bool) (xs : List Nat) :
+    edges (cutGraph s) xs ≤ peak xs.length := by
+  rw [cut_size]
+  have h := product_bound (xs.filter s).length (xs.filter (fun i => !s i)).length
+  rw [split_count] at h
+  exact h
+
+theorem edit_stability (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {k : Nat} (near : peak vs.length ≤ edges e vs + k) :
+    ∃ s, edges (internal e s) vs ≤ k ∧ edges (missing e s) vs ≤ 2*k ∧
+      edges (edits e s) vs ≤ 3*k := by
+  obtain ⟨s,a,b⟩ := stability_partition sym free near
+  have inside := internal_size e s vs
+  have budget := cut_balance e s vs
+  have limit := cut_bound s vs
+  refine ⟨s,?_,?_,?_⟩
+  · omega
+  · omega
+  · rw [edit_count]
+    omega
+
+theorem zero_edges (sym : SymmetricOn e vs) (noLoops : ∀ i ∈ vs, e i i = false)
+    (zero : edges e vs = 0) : ∀ i ∈ vs, ∀ j ∈ vs, e i j = false := by
+  induction vs with
+  | nil => simp
+  | cons x xs ih =>
+    rw [edges] at zero
+    have empty : xs.filter (e x) = [] := by
+      apply List.eq_nil_of_length_eq_zero
+      change degree e xs x = 0
+      omega
+    have row : ∀ y ∈ xs, e x y = false := by
+      intro y hy
+      have neg := List.filter_eq_nil_iff.mp empty y hy
+      exact Bool.eq_false_iff.mpr neg
+    have rest := ih (fun i hi j hj => sym i (by simp [hi]) j (by simp [hj]))
+      (fun i hi => noLoops i (by simp [hi])) (by omega)
+    intro i hi j hj
+    rcases List.mem_cons.mp hi with rfl | mi <;>
+      rcases List.mem_cons.mp hj with rfl | mj
+    · exact noLoops _ List.mem_cons_self
+    · exact row _ mj
+    · rw [sym _ (by simp [mi]) _ List.mem_cons_self]
+      exact row _ mi
+    · exact rest i mi j mj
+
+def BalancedCut (s : Nat → Bool) (xs : List Nat) : Prop :=
+  let a := (xs.filter s).length
+  let b := (xs.filter (fun y => !s y)).length
+  a ≤ b + 1 ∧ b ≤ a + 1
+
+theorem balanced_cut_iff (s : Nat → Bool) (xs : List Nat) :
+    edges (cutGraph s) xs = peak xs.length ↔ BalancedCut s xs := by
+  have eq := peak_iff (xs.filter s).length (xs.filter (fun i => !s i)).length
+  rw [split_count] at eq
+  rw [cut_size]
+  exact eq
+
+theorem edges_congr {f g : Graph} {xs : List Nat}
+    (eq : ∀ i ∈ xs, ∀ j ∈ xs, f i j = g i j) :
+    edges f xs = edges g xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have row : xs.filter (f x) = xs.filter (g x) :=
+      List.filter_congr (fun i hi => eq x List.mem_cons_self i (by simp [hi]))
+    rw [edges,edges,degree,degree,row,ih]
+    exact fun i hi j hj => eq i (by simp [hi]) j (by simp [hj])
+
+theorem mantel_equality (sym : SymmetricOn e vs) (free : NoTriangles e vs) :
+    edges e vs = peak vs.length ↔
+      ∃ s, BalancedCut s vs ∧ ∀ i ∈ vs, ∀ j ∈ vs, e i j = cutGraph s i j := by
+  constructor
+  · intro top
+    obtain ⟨s,_,_,cost⟩ := edit_stability sym free (k := 0) (by omega)
+    have esym : SymmetricOn (edits e s) vs := by
+      intro i hi j hj
+      unfold edits cutGraph
+      rw [sym i hi j hj]
+      cases s i <;> cases s j <;> rfl
+    have diag : ∀ i ∈ vs, edits e s i i = false := by
+      intro i hi
+      simp [edits,cutGraph,loopless free hi]
+    have zero := zero_edges esym diag (by omega)
+    have eq : ∀ i ∈ vs, ∀ j ∈ vs, e i j = cutGraph s i j := by
+      intro i hi j hj
+      have h := zero i hi j hj
+      simpa [edits] using h
+    exact ⟨s,(balanced_cut_iff s vs).mp ((edges_congr eq).symm.trans top),eq⟩
+  · rintro ⟨s,bal,eq⟩
+    exact (edges_congr eq).trans ((balanced_cut_iff s vs).mpr bal)
+
+def pentagon : Graph := fun i j =>
+  decide (i + 1 = j ∨ j + 1 = i ∨ (i = 0 ∧ j = 4) ∨ (i = 4 ∧ j = 0))
+
+def five : List Nat := [0,1,2,3,4]
+
+theorem pentagon_sym : SymmetricOn pentagon five := by
+  intro i _ j _
+  apply Bool.eq_iff_iff.mpr
+  simp [pentagon]
+  omega
+
+theorem pentagon_free : NoTriangles pentagon five := by
+  intro i hi j hj k hk
+  have limits : ∀ a ∈ five, a < 5 := by decide
+  have a := limits i hi
+  have b := limits j hj
+  have c := limits k hk
+  simp [triangle,pentagon]
+  omega
+
+theorem pentagon_deficit : edges pentagon five + 1 = peak five.length := by decide
+
+private def coloring (a b c d f : Bool) : Nat → Bool
+  | 0 => a
+  | 1 => b
+  | 2 => c
+  | 3 => d
+  | _ => f
+
+private theorem finite_check : ∀ a b c d f : Bool,
+    3 ≤ edges (edits pentagon (coloring a b c d f)) five := by decide
+
+theorem pentagon_lower (s : Nat → Bool) : 3 ≤ edges (edits pentagon s) five := by
+  let t := coloring (s 0) (s 1) (s 2) (s 3) (s 4)
+  have same : ∀ i ∈ five, s i = t i := by
+    intro i hi
+    simp [five] at hi
+    rcases hi with rfl | rfl | rfl | rfl | rfl <;> rfl
+  have agree : ∀ i ∈ five, ∀ j ∈ five, edits pentagon s i j = edits pentagon t i j := by
+    intro i hi j hj
+    unfold edits cutGraph
+    rw [same i hi,same j hj]
+  rw [edges_congr agree]
+  exact finite_check _ _ _ _ _
+
+theorem pentagon_optimum :
+    (∃ s, edges (edits pentagon s) five = 3) ∧
+    ∀ s, 3 ≤ edges (edits pentagon s) five := by
+  obtain ⟨s,_,_,upper⟩ := edit_stability pentagon_sym pentagon_free
+    (k := 1) (Nat.le_of_eq pentagon_deficit.symm)
+  exact ⟨⟨s,Nat.le_antisymm upper (pentagon_lower s)⟩,pentagon_lower⟩
+
 end Extremal

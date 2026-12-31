@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Divisor certificates characterize consecutive primes | Can trial division stop at the square root? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Mantel’s sharp bound and a partition with at most the deficit in internal edges | How many cross edges can be missing? |
+| Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
 
 ### A first joint project — certified packing search
 
@@ -39,9 +39,13 @@ For a square of side four and unit radius, the integer coordinates lie in {1,2,3
 
 [Extremal.lean](Atlas/Extremal.lean) counts each unordered edge once on a list of distinct vertices. Use a symmetric Boolean adjacency function and a triangle-free vertex list. The theorem mantel bounds the count by floor(n²/4), and sharp_mantel realizes equality on the first n natural numbers. The proof of stability_partition puts the neighbors of a maximum-degree vertex on one side. Each edge inside the other side is charged twice, so there are at most k such edges if the graph is within k of the bound.
 
+For the same partition, write I for the internal edge count, M for the missing crossing edges and P for the product of the part sizes. If the graph has m edges, then m + M = P + I. Since P is at most the Mantel bound, M is at most k + I. Deleting I edges and adding M therefore costs at most 3k. The target is a complete bipartite graph, with no balance requirement for positive k.
+
+At zero deficit, mantel_equality characterizes the maximizers exactly as balanced complete bipartite graphs. To see why the coefficient three cannot be lowered, pentagon_optimum proves that the five-cycle has distance three from the nearest complete bipartite graph. Its deficit is one. The kernel checks all 32 Boolean assignments on five vertices.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 1,176 nonblank lines and 137 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 1,368 nonblank lines and 155 theorem declarations including private lemmas.
 
 ```sh
 lake build
