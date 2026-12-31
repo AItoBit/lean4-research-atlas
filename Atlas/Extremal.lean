@@ -650,4 +650,128 @@ theorem pentagon_neighbor_sharp :
     edges (edits pentagon (pentagon 0)) five = 3 * (peak five.length - edges pentagon five) := by
   decide
 
+def TightEdits (g : Graph) (xs : List Nat) : Prop :=
+  ∀ s, 3 * (peak xs.length - edges g xs) ≤ edges (edits g s) xs
+
+def RegularOn (g : Graph) (xs : List Nat) (d : Nat) : Prop :=
+  ∀ x ∈ xs, degree g xs x = d
+
+theorem tight_max_neighbor (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (tight : TightEdits e vs) {v x : Nat} (hv : v ∈ vs) (hx : x ∈ vs)
+    (maximal : ∀ y ∈ vs, degree e vs y ≤ degree e vs v)
+    (low : degree e vs x < degree e vs v) : e v x = true := by
+  cases h : e v x with
+  | true => rfl
+  | false =>
+    have eq := (sharp_requires_balance sym free tight hv maximal).2 x hx h
+    omega
+
+theorem tight_inside (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (tight : TightEdits e vs) {v : Nat} (hv : v ∈ vs)
+    (maximal : ∀ y ∈ vs, degree e vs y ≤ degree e vs v) :
+    edges e (vs.filter (fun y => !e v y)) = peak vs.length - edges e vs := by
+  have eq := edit_decomposition sym free hv maximal
+  have lower := tight (e v)
+  have account := deficit_decomposition sym free hv maximal
+  have zero := (near_bipartite sym free hv maximal (k:=peak vs.length) (by omega)).1
+  rw [internal_size,zero] at account
+  omega
+
+theorem tight_regular (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (tight : TightEdits e vs) (positive : edges e vs < peak vs.length)
+    {v : Nat} (hv : v ∈ vs) (maximal : ∀ y ∈ vs, degree e vs y ≤ degree e vs v) :
+    RegularOn e vs (degree e vs v) := by
+  intro x hx
+  have le := maximal x hx
+  suffices ¬ degree e vs x < degree e vs v by omega
+  intro low
+  have all : ∀ y ∈ vs.filter (fun y => !e v y), e x y = true := by
+    intro y hy
+    obtain ⟨mem,non⟩ := List.mem_filter.mp hy
+    have deg := (sharp_requires_balance sym free tight hv maximal).2 y mem (by simpa using non)
+    rw [sym x hx y mem]
+    exact tight_max_neighbor sym free tight mem hx (by rw [deg]; exact maximal) (by omega)
+  have zero : edges e (vs.filter (fun y => !e v y)) = 0 := by
+    apply independent_edges
+    intro y hy z hz
+    have no := free x hx y (List.mem_filter.mp hy).1 z (List.mem_filter.mp hz).1
+    rw [triangle,all y hy,sym z (List.mem_filter.mp hz).1 x hx,all z hz] at no
+    simpa using no
+  have inside := tight_inside sym free tight hv maximal
+  omega
+
+theorem regular_handshake (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {d : Nat} (reg : RegularOn e vs d) : 2 * edges e vs = vs.length * d := by
+  let all : Nat → Bool := fun _ => true
+  have cov : Cover e vs all := fun _ _ _ _ _ => Or.inl rfl
+  have eq := cover_exact sym free cov
+  have bound : ∀ x ∈ vs, degree e vs x ≤ d := fun x hx => Nat.le_of_eq (reg x hx)
+  have loss : degreeLoss e vs all d vs = 0 :=
+    (loss_zero_iff bound vs (fun _ h => h)).mpr (fun x hx _ => reg x hx)
+  have total := charge_loss (c:=all) bound vs (fun _ h => h)
+  rw [loss,Nat.add_zero,← eq] at total
+  have filt : vs.filter all = vs := List.filter_eq_self.mpr (fun _ _ => rfl)
+  rw [filt] at total
+  omega
+
+theorem tight_parameters {n d m : Nat} (le : d ≤ n) (bal : n-d ≤ d+1 ∧ d ≤ n-d+1)
+    (hs : 2*m = n*d) (pos : m < peak n) :
+    n = 4*(peak n-m)+1 ∧ d = 2*(peak n-m) := by
+  have eq := at_peak (a:=n-d) (b:=d) bal.1 bal.2
+  rw [Nat.sub_add_cancel le] at eq
+  have split : n*d = (n-d)*d + d*d := by
+    rw [← Nat.add_mul,Nat.sub_add_cancel le]
+  have lt : d < n-d := by
+    by_cases h : n-d ≤ d
+    · have h' := Nat.mul_le_mul_right d h
+      omega
+    · omega
+  have step : n-d = d+1 := by omega
+  rw [step,Nat.succ_mul] at eq
+  rw [step,Nat.succ_mul] at split
+  omega
+
+theorem tight_class (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (tight : TightEdits e vs) (pos : edges e vs < peak vs.length) :
+    let k := peak vs.length - edges e vs
+    vs.length = 4*k+1 ∧ RegularOn e vs (2*k) := by
+  cases vs with
+  | nil => exact False.elim ((Nat.not_lt_zero _) pos)
+  | cons x xs =>
+    let vertices := x :: xs
+    let v := Discovery.pick (degree e vertices) x xs
+    have hv : v ∈ vertices := Discovery.pick_mem _ _ _
+    have maximal : ∀ y ∈ vertices, degree e vertices y ≤ degree e vertices v :=
+      fun _ hy => Discovery.pick_max _ _ _ hy
+    have reg := tight_regular sym free tight pos hv maximal
+    have bal := (sharp_requires_balance sym free tight hv maximal).1
+    have count := split_count (e v) vertices
+    have bound : degree e vertices v ≤ vertices.length := List.length_filter_le _ _
+    have params := tight_parameters bound (by
+      change BalancedCut (e v) vertices at bal
+      unfold BalancedCut at bal
+      unfold degree
+      omega) (regular_handshake sym free reg) pos
+    exact ⟨params.1,fun y hy => (reg y hy).trans params.2⟩
+
+theorem strict_edit_saving (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (pos : edges e vs < peak vs.length)
+    (exclude : vs.length ≠ 4*(peak vs.length - edges e vs)+1 ∨
+      ¬ RegularOn e vs (2*(peak vs.length - edges e vs))) :
+    ∃ s, edges (edits e s) vs + 1 ≤ 3*(peak vs.length - edges e vs) := by
+  apply Classical.byContradiction
+  intro no
+  have tight : TightEdits e vs := by
+    intro s
+    have h : ¬ edges (edits e s) vs + 1 ≤ 3*(peak vs.length - edges e vs) :=
+      fun le => no ⟨s,le⟩
+    omega
+  have necessary := tight_class sym free tight pos
+  exact exclude.elim (fun h => h necessary.1) (fun h => h necessary.2)
+
+theorem even_edit_saving (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (pos : edges e vs < peak vs.length) (even : vs.length % 2 = 0) :
+    ∃ s, edges (edits e s) vs + 1 ≤ 3*(peak vs.length - edges e vs) :=
+  strict_edit_saving sym free pos (Or.inl (by omega))
+
 end Extremal

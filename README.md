@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Exact Mantel edit identity and equality for neighborhood cuts | Which graphs attain the factor three over all cuts? |
+| Graphs | Positive tightness forces 4k+1 vertices of degree 2k | Can tightness occur for k greater than one? |
 
 ### A first joint project — certified packing search
 
@@ -520,9 +520,17 @@ Extremal.edit_decomposition proves that converting the graph to this complete bi
 
 Extremal.neighbor_sharp_iff characterizes equality for this particular cut. The sides must differ by at most one vertex and every nonneighbor must have degree d. Extremal.sharp_requires_balance proves necessity for every maximum-degree vertex if the global optimum is 3k. Sufficiency for the global optimum remains a separate question.
 
+### Global rigidity at positive deficit
+
+Let k = floor(n²/4) − m > 0 for a triangle-free graph with n vertices and m edges. If every complete bipartite target costs at least 3k edits, Extremal.tight_class forces n = 4k+1 and regular degree 2k.
+
+Every lower-degree vertex must be adjacent to every maximum-degree vertex. Fix a maximum-degree vertex v. All its nonneighbors have maximum degree. A lower-degree vertex would put those nonneighbors inside one independent neighborhood. Yet Extremal.tight_inside gives exactly k edges among them. This proves regularity. The degree sum and balance then determine n and the common degree.
+
+Extremal.strict_edit_saving gives a cut costing at most 3k−1 if either necessary condition fails. In particular Extremal.even_edit_saving applies to every even order with positive deficit. These conditions alone have not been proved sufficient here.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,517 nonblank lines and 912 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,631 nonblank lines and 920 theorem declarations including private lemmas.
 
 ```sh
 lake build
