@@ -4867,13 +4867,16 @@ theorem fraction_reorder {xs ys : List FractionCenter} (ok : fractionValid xs)
   rw [Int.mul_comm q.den p.den,sqDist_comm]
   exact sep
 
+section
+variable (key : FractionCenter → FractionCenter)
+
 def DominatedCopies (p : FractionCenter) (xs pre best : List FractionCenter) (k : Nat) : Prop :=
-  ∀ ys, ys.Sublist xs → ys.length ≤ k → p ∈ ys → fractionValid (pre ++ ys) →
+  ∀ ys, ys.Sublist xs → ys.length ≤ k → key p ∈ ys.map key → fractionValid (pre ++ ys) →
     (pre ++ ys).length ≤ best.length
 
 theorem drop_dominated (p : FractionCenter) (xs pre best : List FractionCenter) (k : Nat)
-    (h : DominatedCopies p xs pre best k) :
-    foldRepairs pre (shortLists k (xs.filter (fun x => decide (x ≠ p)))) best =
+    (h : DominatedCopies key p xs pre best k) :
+    foldRepairs pre (shortLists k (xs.filter (fun x => decide (key x ≠ key p)))) best =
       foldRepairs pre (shortLists k xs) best := by
   induction xs generalizing pre best k with
   | nil => rfl
@@ -4881,82 +4884,86 @@ theorem drop_dominated (p : FractionCenter) (xs pre best : List FractionCenter) 
     cases k with
     | zero => simp [shortLists]
     | succ k =>
-      have tail : DominatedCopies p xs pre best (k+1) :=
+      have tail : DominatedCopies key p xs pre best (k+1) :=
         fun ys sub => h ys (.cons a sub)
       rw [fold_split pre a xs k best]
-      by_cases eq : a = p
-      · subst a
-        have skip : foldRepairs (pre ++ [p]) (shortLists k xs) best = best := by
+      by_cases eq : key a = key p
+      · have skip : foldRepairs (pre ++ [a]) (shortLists k xs) best = best := by
           apply fold_skip
           intro ys mem
           obtain ⟨sub,sz⟩ := (short_spec k xs ys).mp mem
           rw [List.append_assoc,List.singleton_append]
-          by_cases ok : fractionValid (pre ++ p::ys)
-          · exact Or.inl (h (p::ys) (.cons₂ p sub) (Nat.succ_le_succ sz) (by simp) ok)
+          by_cases ok : fractionValid (pre ++ a::ys)
+          · exact Or.inl (h (a::ys) (.cons₂ a sub) (Nat.succ_le_succ sz) (by simp [eq]) ok)
           · exact Or.inr ok
-        rw [skip,List.filter_cons,if_neg (by simp)]
+        rw [skip,List.filter_cons,if_neg (by simp [eq])]
         exact ih pre best (k+1) tail
-      · have take : DominatedCopies p xs (pre ++ [a]) best k := by
+      · have take : DominatedCopies key p xs (pre ++ [a]) best k := by
           intro ys sub sz mem ok
           rw [List.append_assoc,List.singleton_append] at ok ⊢
-          exact h (a::ys) (.cons₂ a sub) (Nat.succ_le_succ sz) (List.mem_cons_of_mem _ mem) ok
+          exact h (a::ys) (.cons₂ a sub) (Nat.succ_le_succ sz) (by simp [mem]) ok
         rw [List.filter_cons,if_pos (by simp [eq]),fold_split,ih _ _ _ take]
         apply ih
         intro ys sub sz mem ok
         exact Nat.le_trans (tail ys sub sz mem ok) (fold_keeps_length _ _ _)
 
+variable (preserves : ∀ zs, fractionValid (zs.map key) ↔ fractionValid zs)
+include preserves in
 theorem included_blocks_later (p : FractionCenter) (xs pre best : List FractionCenter)
-    (k : Nat) : DominatedCopies p xs (pre ++ [p]) best k := by
+    (k : Nat) : DominatedCopies key p xs (pre ++ [p]) best k := by
   intro ys _ _ mem ok
-  have sub : [p].Sublist ys := List.singleton_sublist.mpr mem
+  have sub : [key p].Sublist (ys.map key) := List.singleton_sublist.mpr mem
   rw [List.append_assoc,List.singleton_append] at ok
-  have pair : [p,p].Sublist (pre ++ p::ys) :=
-    (List.Sublist.cons₂ p sub).trans (List.sublist_append_right pre _)
-  exact False.elim (duplicate_invalid p (fraction_sublist ok pair))
+  have mapped := (preserves _).mpr ok
+  rw [List.map_append,List.map_cons] at mapped
+  have pair : [key p,key p].Sublist (pre.map key ++ key p::ys.map key) :=
+    (List.Sublist.cons₂ (key p) sub).trans (List.sublist_append_right _ _)
+  exact False.elim (duplicate_invalid (key p) (fraction_sublist mapped pair))
 
+include preserves in
 theorem earlier_dominates (p : FractionCenter) (xs pre best : List FractionCenter)
-    (k : Nat) : DominatedCopies p xs pre
+    (k : Nat) : DominatedCopies key p xs pre
       (foldRepairs (pre ++ [p]) (shortLists k xs) best) (k+1) := by
   intro ys sub sz mem ok
-  have perm := (List.perm_cons_erase mem).append_left pre
+  obtain ⟨q,hq,eq⟩ := List.mem_map.mp mem
+  have perm := (List.perm_cons_erase hq).append_left pre
   have validMoved := fraction_reorder ok perm
-  have candidate : ys.erase p ∈ shortLists k xs := by
+  have candidate : ys.erase q ∈ shortLists k xs := by
     apply (short_spec _ _ _).mpr
-    exact ⟨(List.erase_sublist (a := p) (l := ys)).trans sub,by
-      rw [List.length_erase_of_mem mem]; omega⟩
+    exact ⟨(List.erase_sublist (a := q) (l := ys)).trans sub,by
+      rw [List.length_erase_of_mem hq]; omega⟩
   have bound := fold_dominates (pre ++ [p]) best (shortLists k xs) candidate
-    (by simpa only [List.append_assoc,List.singleton_append] using validMoved)
+    (by
+      apply (preserves _).mp
+      have moved := (preserves _).mpr validMoved
+      simpa only [List.append_assoc,List.singleton_append,List.map_append,List.map_cons,eq] using moved)
   rw [List.append_assoc,List.singleton_append] at bound
-  rw [perm.length_eq]
+  rw [perm.length_eq,List.length_append,List.length_cons]
+  rw [List.length_append,List.length_cons] at bound
   exact bound
 
-def firstCenters : List FractionCenter → List FractionCenter
+def firstBy (f : FractionCenter → FractionCenter) : List FractionCenter → List FractionCenter
   | [] => []
-  | p::xs => p :: (firstCenters xs).filter (fun x => decide (x ≠ p))
+  | p::xs => p :: (firstBy f xs).filter (fun x => decide (f x ≠ f p))
 
-theorem first_subset (xs : List FractionCenter) : (firstCenters xs).Sublist xs := by
+theorem firstBy_subset (xs : List FractionCenter) : (firstBy key xs).Sublist xs := by
   induction xs with
   | nil => exact List.Sublist.refl _
   | cons a xs ih =>
-    rw [firstCenters]
+    rw [firstBy]
     exact .cons₂ a (List.filter_sublist.trans ih)
 
-theorem first_mem (p : FractionCenter) (xs : List FractionCenter) :
-    p ∈ firstCenters xs ↔ p ∈ xs := by
+theorem firstBy_keys (xs : List FractionCenter) :
+    (firstBy key xs).map key = firstBy id (xs.map key) := by
   induction xs with
-  | nil => simp [firstCenters]
-  | cons a xs ih =>
-    by_cases h : p = a <;> simp [firstCenters,ih,h]
+  | nil => rfl
+  | cons p xs ih =>
+    rw [firstBy,List.map_cons,List.map_cons,firstBy,← ih]
+    simp only [id_eq,List.filter_map,Function.comp_def]
 
-theorem first_unique (xs : List FractionCenter) : (firstCenters xs).Nodup := by
-  induction xs with
-  | nil => simp [firstCenters]
-  | cons a xs ih =>
-    rw [firstCenters,List.nodup_cons]
-    exact ⟨by simp,ih.sublist List.filter_sublist⟩
-
-theorem first_fold (xs pre best : List FractionCenter) (k : Nat) :
-    foldRepairs pre (shortLists k (firstCenters xs)) best =
+include preserves in
+theorem firstBy_fold (xs pre best : List FractionCenter) (k : Nat) :
+    foldRepairs pre (shortLists k (firstBy key xs)) best =
       foldRepairs pre (shortLists k xs) best := by
   induction xs generalizing pre best k with
   | nil => rfl
@@ -4964,10 +4971,37 @@ theorem first_fold (xs pre best : List FractionCenter) (k : Nat) :
     cases k with
     | zero => simp [shortLists]
     | succ k =>
-      rw [firstCenters,fold_split,drop_dominated p _ _ _ _
-        (included_blocks_later p (firstCenters xs) pre best k),
-        drop_dominated p _ _ _ _ (earlier_dominates p (firstCenters xs) pre best k),
+      rw [firstBy,fold_split,drop_dominated key p _ _ _ _
+        (included_blocks_later key preserves p (firstBy key xs) pre best k),
+        drop_dominated key p _ _ _ _ (earlier_dominates key preserves p (firstBy key xs) pre best k),
         fold_split pre p xs k best,ih,ih]
+
+end
+
+def firstCenters := firstBy id
+
+theorem first_subset (xs : List FractionCenter) : (firstCenters xs).Sublist xs :=
+  firstBy_subset id xs
+
+theorem first_mem (p : FractionCenter) (xs : List FractionCenter) :
+    p ∈ firstCenters xs ↔ p ∈ xs := by
+  induction xs with
+  | nil => simp [firstCenters,firstBy]
+  | cons a xs ih =>
+    unfold firstCenters at ih
+    by_cases h : p = a <;> simp [firstCenters,firstBy,ih,h]
+
+theorem first_unique (xs : List FractionCenter) : (firstCenters xs).Nodup := by
+  induction xs with
+  | nil => simp [firstCenters,firstBy]
+  | cons a xs ih =>
+    rw [firstCenters,firstBy,List.nodup_cons]
+    exact ⟨by simp,ih.sublist List.filter_sublist⟩
+
+theorem first_fold (xs pre best : List FractionCenter) (k : Nat) :
+    foldRepairs pre (shortLists k (firstCenters xs)) best =
+      foldRepairs pre (shortLists k xs) best :=
+  firstBy_fold id (by simp) xs pre best k
 
 theorem first_exact (xs : List FractionCenter) :
     streamedRepair (firstCenters xs) = streamedRepair xs := by
@@ -4988,5 +5022,94 @@ theorem last_copy_changes_order :
     let b : FractionCenter := ⟨(3,3),1,by decide⟩
     (streamedRepair [a,b,a]).map FractionCenter.num = [(1,1),(3,3)] ∧
     (streamedRepair [b,a]).map FractionCenter.num = [(3,3),(1,1)] := by decide
+
+def SameLocation (p q : FractionCenter) : Prop :=
+  dilate p.den q.num = dilate q.den p.num
+
+theorem location_symm {p q : FractionCenter} (h : SameLocation p q) :
+    SameLocation q p := Eq.symm h
+
+theorem dilation_cancel {d : Int} (hd : 0 < d) {x y : Point}
+    (h : dilate d x = dilate d y) : x = y := by
+  have eq := congrArg (quotientPoint d) h
+  simpa only [quotient_dilate hd] using eq
+
+theorem location_trans {p q r : FractionCenter} (h : SameLocation p q)
+    (g : SameLocation q r) : SameLocation p r := by
+  unfold SameLocation
+  apply dilation_cancel q.positive
+  unfold SameLocation at h g
+  rw [dilate_comp,Int.mul_comm q.den p.den,← dilate_comp,g,
+    dilate_comp,Int.mul_comm p.den r.den,← dilate_comp,h,
+    dilate_comp,dilate_comp,Int.mul_comm r.den q.den]
+
+theorem reduce_location (p : FractionCenter) : SameLocation p (reduceCenter p) := by
+  unfold SameLocation
+  calc
+    _ = dilate ((reduceCenter p).den * contentFactor p) (reduceCenter p).num := by
+      rw [recover_den]
+    _ = _ := by rw [← dilate_comp,recover_coords]
+
+theorem reduced_den_le {p q : FractionCenter} (eq : SameLocation p q) :
+    (reduceCenter p).den ≤ (reduceCenter q).den := by
+  obtain ⟨k,hk,h⟩ := exact_factor (reduceCenter q).positive
+    (location_trans eq (reduce_location q))
+  have b := Int.mul_le_mul_of_nonneg_left (show 1 ≤ k by omega)
+    (Int.le_of_lt (reduceCenter p).positive)
+  rw [Int.mul_one,← h] at b
+  exact b
+
+theorem reduced_key_iff (p q : FractionCenter) :
+    reduceCenter p = reduceCenter q ↔ SameLocation p q := by
+  constructor
+  · intro eq
+    have h := reduce_location p
+    rw [eq] at h
+    exact location_trans h (location_symm (reduce_location q))
+  · intro h
+    have den := Int.le_antisymm (reduced_den_le h) (reduced_den_le (location_symm h))
+    have same := location_trans (location_symm (reduce_location p))
+      (location_trans h (reduce_location q))
+    unfold SameLocation at same
+    rw [← den] at same
+    have num := (dilation_cancel (reduceCenter p).positive same).symm
+    suffices ∀ x y : FractionCenter, x.den = y.den → x.num = y.num → x = y from
+      this _ _ den num
+    rintro ⟨x,a,ha⟩ ⟨y,b,hb⟩
+    simp
+
+def firstLocations := firstBy reduceCenter
+
+theorem locations_unique (xs : List FractionCenter) :
+    ((firstLocations xs).map reduceCenter).Nodup := by
+  rw [firstLocations,firstBy_keys]
+  exact first_unique _
+
+theorem locations_cover (p : FractionCenter) (xs : List FractionCenter) :
+    (∃ q ∈ firstLocations xs, SameLocation q p) ↔ ∃ q ∈ xs, SameLocation q p := by
+  simp only [← reduced_key_iff]
+  rw [← List.mem_map,← List.mem_map,firstLocations,firstBy_keys]
+  exact first_mem _ _
+
+theorem locations_exact (xs : List FractionCenter) :
+    streamedRepair (firstLocations xs) = streamedRepair xs := by
+  rw [streamedRepair,streamedRepair,scan_fold,scan_fold,firstLocations,
+    firstBy_fold reduceCenter reduce_valid]
+
+theorem locations_cost (xs : List FractionCenter) :
+    removalCost xs = (xs.length - (firstLocations xs).length) + removalCost (firstLocations xs) := by
+  have eq := locations_exact xs
+  rw [streamed_exact,streamed_exact] at eq
+  have a : (firstLocations xs).length ≤ xs.length := (firstBy_subset reduceCenter xs).length_le
+  have b := (repair_feasible (firstLocations xs)).1.length_le
+  unfold removalCost
+  rw [eq] at b ⊢
+  omega
+
+theorem different_denominators :
+    let a : FractionCenter := ⟨(2,2),2,by decide⟩
+    let b : FractionCenter := ⟨(3,3),1,by decide⟩
+    let c : FractionCenter := ⟨(5,5),5,by decide⟩
+    firstLocations [a,b,c] = [a,b] ∧ streamedRepair [a,b,c] = [a,b] := by decide
 
 end Packing
