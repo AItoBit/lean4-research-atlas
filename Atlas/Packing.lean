@@ -5077,6 +5077,7 @@ theorem reduced_key_iff (p q : FractionCenter) :
       this _ _ den num
     rintro ⟨x,a,ha⟩ ⟨y,b,hb⟩
     simp
+    exact fun h k => ⟨k,h⟩
 
 def firstLocations := firstBy reduceCenter
 
