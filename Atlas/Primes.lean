@@ -2908,4 +2908,168 @@ theorem cachedPrime_correct (i : Nat) : cachedPrime i = nthPrime i := by
   rw [cachedPrime,cachedSearch_eq]
   exact streaming_correct i
 
+def cacheCandidates (s : Nat) : Nat → List Nat
+  | 0 => []
+  | rounds+1 =>
+    List.range' (frontier s) (frontier (s+s) - frontier s) ++
+      cacheCandidates (s+s) rounds
+
+theorem doubled_endpoint (s rounds : Nat) :
+    (s+s)*2^rounds = s*2^(rounds+1) := by
+  rw [Nat.pow_succ,Nat.add_mul,← Nat.mul_assoc,Nat.mul_two]
+
+theorem endpoint_ge (s rounds : Nat) : s ≤ s*2^rounds := by
+  have pos := Nat.pow_pos (by decide : 0 < 2) (n := rounds)
+  have le := Nat.mul_le_mul_left s (show 1 ≤ 2^rounds by omega)
+  simpa using le
+
+theorem join_ranges {a b c : Nat} (ab : a ≤ b) (bc : b ≤ c) :
+    List.range' a (b-a) ++ List.range' b (c-b) = List.range' a (c-a) := by
+  have eq := List.range'_append (s := a) (m := b-a) (n := c-b) (step := 1)
+  rw [Nat.one_mul,show a+(b-a) = b by omega,show b-a+(c-b) = c-a by omega] at eq
+  exact eq
+
+theorem candidates_range (s rounds : Nat) :
+    cacheCandidates s rounds =
+      List.range' (frontier s) (frontier (s*2^rounds) - frontier s) := by
+  induction rounds generalizing s with
+  | zero => simp [cacheCandidates]
+  | succ r ih =>
+    rw [cacheCandidates,ih,← doubled_endpoint]
+    exact join_ranges (frontier_mono (by omega)) (frontier_mono (endpoint_ge _ _))
+
+theorem candidates_nodup (s rounds : Nat) : (cacheCandidates s rounds).Nodup := by
+  rw [candidates_range]
+  exact List.nodup_range' 1
+
+theorem candidates_mem (s rounds x : Nat) :
+    x ∈ cacheCandidates s rounds ↔ frontier s ≤ x ∧ x < frontier (s*2^rounds) := by
+  rw [candidates_range,List.mem_range']
+  constructor
+  · rintro ⟨i,lt,eq⟩
+    omega
+  · rintro ⟨lo,hi⟩
+    exact ⟨x-frontier s,by omega,by omega⟩
+
+theorem candidates_length (s rounds : Nat) :
+    (cacheCandidates s rounds).length = shortRoot (s*2^rounds) 2 - shortRoot s 2 := by
+  rw [candidates_range,List.length_range']
+  unfold frontier
+  omega
+
+theorem cache_work {s i p rounds work : Nat} (run : WindowRun s i p rounds work) :
+    (cacheCandidates s rounds).length + shortRoot s 2 = shortRoot (s+work) 2 ∧
+    shortRoot (s+work) 2 ≤ shortRoot (2*p) 2 := by
+  obtain ⟨eq,_,bound⟩ := window_work run
+  have mono := frontier_mono (by omega : s ≤ s+work)
+  have upper := frontier_mono bound
+  unfold frontier at *
+  rw [candidates_length,← eq]
+  omega
+
+theorem initial_root : shortRoot 2 2 = 1 := by
+  obtain ⟨lo,hi⟩ := short_spec 2 (by decide : 0 < 2)
+  have small : shortRoot 2 2 < 2 := by
+    by_cases large : 2 ≤ shortRoot 2 2
+    · have h := Nat.pow_le_pow_left large 2
+      omega
+    · omega
+  by_cases zero : shortRoot 2 2 = 0
+  · rw [zero] at hi
+    contradiction
+  · omega
+
+theorem search_cache_bound (i : Nat) :
+    let p := nthPrime i
+    (cacheCandidates 2 p.log2).length + 1 ≤ shortRoot (2*p) 2 := by
+  obtain ⟨eq,le⟩ := cache_work (streaming_cost i)
+  rw [initial_root] at eq
+  exact Nat.le_trans (Nat.le_of_eq eq) le
+
+def cacheAdditions (s : Nat) : Nat → List Nat
+  | 0 => []
+  | rounds+1 =>
+    segment (basePrimes s) (frontier s) (frontier (s+s)-frontier s) ++
+      cacheAdditions (s+s) rounds
+
+theorem additions_filter (s rounds : Nat) (lo : 2 ≤ s) :
+    cacheAdditions s rounds = (cacheCandidates s rounds).filter prime := by
+  induction rounds generalizing s with
+  | zero => rfl
+  | succ r ih =>
+    have mono := frontier_mono (by omega : s ≤ s+s)
+    have cap := frontier_double lo
+    rw [cacheAdditions,ih (s+s) (by omega),cacheCandidates,List.filter_append,
+        segment_correct (frontier_two lo) (by omega),primeSchedule]
+    exact congrArg (fun l => l ++ _) (List.filter_congr (fun p _ => fast_correct p))
+
+theorem cache_reconstructed (s rounds : Nat) (lo : 2 ≤ s) :
+    basePrimes s ++ cacheAdditions s rounds = basePrimes (s*2^rounds) := by
+  induction rounds generalizing s with
+  | zero => simp [cacheAdditions]
+  | succ r ih =>
+    rw [cacheAdditions,← List.append_assoc,← doubled_endpoint]
+    change extendBase s (basePrimes s) ++ _ = _
+    rw [extendBase_correct lo,ih (s+s) (by omega)]
+
+theorem additions_count (s rounds : Nat) (lo : 2 ≤ s) :
+    primeBelow (frontier s) + (cacheAdditions s rounds).length =
+      primeBelow (frontier (s*2^rounds)) := by
+  have eq := cache_reconstructed s rounds lo
+  have le := endpoint_ge s rounds
+  rw [base_prefix lo,base_prefix (by omega : 2 ≤ s*2^rounds)] at eq
+  have counted := congrArg List.length eq
+  rw [List.length_append] at counted
+  exact counted
+
+def rebuildWork (s : Nat) : Nat → Nat
+  | 0 => 0
+  | r+1 => (shortRoot (s+s) 2 - 1) + rebuildWork (s+s) r
+
+def reusedPositions (s : Nat) : Nat → Nat
+  | 0 => 0
+  | r+1 => (shortRoot s 2 - 1) + reusedPositions (s+s) r
+
+theorem cache_savings (s rounds : Nat) (lo : 2 ≤ s) :
+    rebuildWork s rounds = (cacheCandidates s rounds).length + reusedPositions s rounds := by
+  induction rounds generalizing s with
+  | zero => rfl
+  | succ r ih =>
+    have two := frontier_two lo
+    have mono := frontier_mono (by omega : s ≤ s+s)
+    rw [rebuildWork,ih (s+s) (by omega),cacheCandidates,List.length_append,
+        List.length_range',reusedPositions]
+    unfold frontier at *
+    omega
+
+theorem savings_positive (rounds : Nat) (h : 2 ≤ rounds) :
+    (cacheCandidates 2 rounds).length < rebuildWork 2 rounds := by
+  have four : 2 ≤ shortRoot 4 2 := by
+    rw [short_correct 4 (by decide : 0 < 2),floorRoot_le_iff 4 2 (by decide : 0 < 2)]
+    decide
+  rw [cache_savings 2 rounds (by decide)]
+  obtain ⟨k,eq⟩ : ∃ k, rounds = k+2 := ⟨rounds-2,by omega⟩
+  rw [eq,reusedPositions,reusedPositions]
+  change _ < _ + (_ + (shortRoot 4 2 - 1 + _))
+  omega
+
+theorem cache_split (s a b : Nat) :
+    cacheCandidates s (a+b) = cacheCandidates s a ++ cacheCandidates (s*2^a) b := by
+  rw [candidates_range,candidates_range,candidates_range,Nat.pow_add,← Nat.mul_assoc]
+  exact (join_ranges (frontier_mono (endpoint_ge s a))
+    (frontier_mono (endpoint_ge (s*2^a) b))).symm
+
+theorem additions_split (s a b : Nat) (lo : 2 ≤ s) :
+    cacheAdditions s (a+b) = cacheAdditions s a ++ cacheAdditions (s*2^a) b := by
+  have large := endpoint_ge s a
+  rw [additions_filter s _ lo,cache_split,List.filter_append,
+    additions_filter s _ lo,additions_filter _ _ (by omega)]
+
+theorem phases_disjoint (s a b x : Nat) (early : x ∈ cacheCandidates s a) :
+    x ∉ cacheCandidates (s*2^a) b := by
+  have lt := ((candidates_mem s a x).mp early).2
+  intro late
+  have le := ((candidates_mem _ b x).mp late).1
+  omega
+
 end Primes
