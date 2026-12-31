@@ -2821,4 +2821,182 @@ theorem local_bottleneck :
 theorem crowded_zero : domainCount crowdedRows = 0 :=
   overload_zero (block_capacity (0,0)) local_bottleneck.2.2
 
+def selections {α : Type} : List α → List (List α)
+  | [] => [[]]
+  | a :: xs =>
+    let tail := selections xs
+    tail ++ tail.map (List.cons a)
+
+theorem selection_sound {α : Type} {xs ys : List α} (h : ys ∈ selections xs) :
+    ys.Sublist xs := by
+  induction xs generalizing ys with
+  | nil =>
+    simp [selections] at h
+    subst ys
+    exact .slnil
+  | cons a xs ih =>
+    rw [selections,List.mem_append] at h
+    rcases h with skip | take
+    · exact .cons a (ih skip)
+    · obtain ⟨zs,mem,rfl⟩ := List.mem_map.mp take
+      exact .cons₂ a (ih mem)
+
+theorem selection_complete {α : Type} {xs ys : List α} (h : ys.Sublist xs) :
+    ys ∈ selections xs := by
+  induction h with
+  | slnil => simp [selections]
+  | cons a _ ih => exact List.mem_append.mpr (Or.inl ih)
+  | cons₂ a _ ih =>
+    exact List.mem_append.mpr (Or.inr (List.mem_map.mpr ⟨_,ih,rfl⟩))
+
+theorem selection_count {α : Type} (xs : List α) :
+    (selections xs).length = 2^xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [selections,List.length_append,List.length_map,ih,List.length_cons,Nat.pow_succ]
+    omega
+
+def uniqueLabels {α : Type} [DecidableEq α] : List α → List α
+  | [] => []
+  | a :: xs =>
+    let tail := uniqueLabels xs
+    if a ∈ tail then tail else a :: tail
+
+theorem unique_mem {α : Type} [DecidableEq α] (a : α) (xs : List α) :
+    a ∈ uniqueLabels xs ↔ a ∈ xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [uniqueLabels,List.mem_cons]
+    split
+    · next h =>
+        constructor
+        · exact fun ha => Or.inr (ih.mp ha)
+        · rintro (rfl | ha)
+          · exact h
+          · exact ih.mpr ha
+    · rw [List.mem_cons,ih]
+
+theorem unique_nodup {α : Type} [DecidableEq α] (xs : List α) :
+    (uniqueLabels xs).Nodup := by
+  induction xs with
+  | nil => exact List.nodup_nil
+  | cons x xs ih =>
+    rw [uniqueLabels]
+    split
+    · exact ih
+    · exact List.nodup_cons.mpr ⟨by assumption,ih⟩
+
+def rowUnion {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :=
+  uniqueLabels (ds.flatten.map label)
+
+theorem union_confined {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
+    confined label (rowUnion label ds) ds := by
+  intro xs hx p hp
+  exact (unique_mem _ _).mpr (List.mem_map.mpr ⟨p,List.mem_flatten.mpr ⟨xs,hx,hp⟩,rfl⟩)
+
+theorem union_minimal {α : Type} [DecidableEq α] {label : Point → α} {ds : Domains}
+    {pool : List α} (h : confined label pool ds) :
+    (rowUnion label ds).length ≤ pool.length := by
+  have sub : rowUnion label ds ⊆ pool := by
+    intro a ha
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp ((unique_mem _ _).mp ha)
+    obtain ⟨xs,hx,mem⟩ := List.mem_flatten.mp hp
+    exact h xs hx p mem
+  rcases capacity_cases (unique_nodup _) pool sub with lt | perm
+  · exact Nat.le_of_lt lt
+  · exact Nat.le_of_eq perm.length_eq
+
+def findShortage {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :=
+  (selections ds).find? fun rows => decide ((rowUnion label rows).length < rows.length)
+
+theorem trapped_lower {α : Type} [DecidableEq α] {label : Point → α} {ds rows : Domains}
+    {pool : List α} (sub : rows.Sublist ds) (h : confined label pool rows) :
+    rows.length ≤ (trapped label pool ds).length := by
+  have le : (trapped label pool rows).length ≤ (trapped label pool ds).length :=
+    (sub.filter _).length_le
+  rwa [trapped_full h] at le
+
+theorem shortage_certificate {α : Type} [DecidableEq α] {label : Point → α}
+    {ds rows : Domains} (found : findShortage label ds = some rows) :
+    rows.Sublist ds ∧ (rowUnion label rows).length < rows.length := by
+  unfold findShortage at found
+  have test := List.find?_some found
+  exact ⟨selection_sound (List.mem_of_find?_eq_some found),
+    of_decide_eq_true test⟩
+
+theorem shortage_iff {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
+    (findShortage label ds).isSome = true ↔ ∃ pool, overloaded label pool ds = true := by
+  rw [findShortage,List.find?_isSome]
+  constructor
+  · rintro ⟨rows,mem,hit⟩
+    have le := trapped_lower (selection_sound mem) (union_confined label rows)
+    exact ⟨rowUnion label rows,decide_eq_true (Nat.lt_of_lt_of_le (of_decide_eq_true hit) le)⟩
+  · rintro ⟨pool,hit⟩
+    have le := union_minimal (trapped_confined label pool ds)
+    exact ⟨trapped label pool ds,selection_complete List.filter_sublist,
+      decide_eq_true (Nat.lt_of_le_of_lt le (of_decide_eq_true hit))⟩
+
+def scanCapacity {α : Type} [DecidableEq α] (limit : Nat) (label : Point → α)
+    (ds : Domains) : Option Domains :=
+  if (rowUnion label ds).length < ds.length then some ds
+  else if ds.length ≤ limit then findShortage label ds else none
+
+theorem scan_sound {α : Type} [DecidableEq α] {limit : Nat} {label : Point → α}
+    {ds rows : Domains} (hit : scanCapacity limit label ds = some rows) :
+    rows.Sublist ds ∧ (rowUnion label rows).length < rows.length := by
+  unfold scanCapacity at hit
+  split at hit
+  · next short =>
+      have eq := Option.some.inj hit
+      subst rows
+      exact ⟨.refl _,short⟩
+  · split at hit
+    · exact shortage_certificate hit
+    · contradiction
+
+theorem scan_complete {α : Type} [DecidableEq α] {limit : Nat} {label : Point → α}
+    {ds : Domains} (small : ds.length ≤ limit) {pool : List α}
+    (over : overloaded label pool ds = true) : (scanCapacity limit label ds).isSome = true := by
+  unfold scanCapacity
+  split
+  · rfl
+  · exact (shortage_iff label ds).mpr ⟨pool,over⟩
+
+theorem scan_zero {α : Type} [DecidableEq α] {limit : Nat} {label : Point → α}
+    (safe : capacityLabel label) {ds rows : Domains}
+    (hit : scanCapacity limit label ds = some rows) : domainCount ds = 0 := by
+  obtain ⟨sub,short⟩ := scan_sound hit
+  exact capacity_sublist safe sub _ (union_confined label rows) short
+
+def autoCapacity {α : Type} [DecidableEq α] (limit : Nat) (label : Point → α)
+    (ds : Domains) (t : DomainTable) : Nat × DomainTable :=
+  match scanCapacity limit label ds with
+  | some _ => (0,t)
+  | none => supportedRun ds t
+
+theorem auto_correct {α : Type} [DecidableEq α] (limit : Nat) {label : Point → α}
+    (safe : capacityLabel label) (ds : Domains) {t : DomainTable} (ht : consistent t) :
+    (autoCapacity limit label ds t).1 = domainCount ds ∧
+    consistent (autoCapacity limit label ds t).2 := by
+  unfold autoCapacity
+  cases h : scanCapacity limit label ds with
+  | some rows => exact ⟨(scan_zero safe h).symm,ht⟩
+  | none => exact supportedRun_correct ds ht
+
+theorem automatic_depth_witness (k limit : Nat) :
+    scanCapacity limit id (depthWitness k) = some (depthWitness k) := by
+  have h : confined id (seatLine (k+2)) (depthWitness k) := by
+    intro xs hx p hp
+    exact (List.mem_replicate.mp hx).2 ▸ hp
+  have le := union_minimal h
+  have short : (seatLine (k+2)).length < (depthWitness k).length := by simp [depthWitness,seatLine]
+  exact if_pos (Nat.lt_of_le_of_lt le short)
+
+theorem crowded_scan :
+    scanCapacity 3 (blockLabel (0,0)) crowdedRows = none ∧
+    scanCapacity 4 (blockLabel (0,0)) crowdedRows =
+      some (List.replicate 3 [(0,0),(1,0),(4,0),(5,0)]) := by decide
+
 end Packing

@@ -434,9 +434,15 @@ In Packing.crowdedRows three lists share x coordinates 0, 1, 4 and 5, while a fo
 
 Packing.capacityRun_correct verifies the solver for any supplied collection of pools. Missing a useful pool simply leaves the decision to the support and counting stages.
 
+### Automatic shortage detection
+
+Packing.scanCapacity first checks the union of all labels. If that test misses and the total number of lists is within the limit, it constructs all 2^n positional sublists and looks for one with fewer distinct labels than lists. Packing.shortage_iff shows that this search detects an overload exactly when some pool witnesses one for the chosen labeling. Packing.scan_sound certifies the returned sublist.
+
+For crowdedRows, limit 4 finds the three competing lists. Limit 3 skips the exhaustive phase because the input has four lists. A miss does not establish feasibility. Packing.auto_correct verifies the fallback to exact counting. Packing.automatic_depth_witness proves that the global check alone detects every depth witness with identity labels.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,848 nonblank lines and 839 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,004 nonblank lines and 855 theorem declarations including private lemmas.
 
 ```sh
 lake build
