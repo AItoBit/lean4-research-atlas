@@ -6882,7 +6882,10 @@ theorem pushRun_expand (x : PrizeDisk) (n : Nat) (bs : List DiskBlock) :
     obtain ⟨y,m⟩ := b
     by_cases h : x = y
     · subst y
-      simp [pushRun,z,expandBlocks,run_append]
+      rw [show pushRun x n ((x,m)::bs) = (x,n+m)::bs by simp [pushRun,z]]
+      change List.replicate (n+m) x ++ expandBlocks bs =
+        List.replicate n x ++ (List.replicate m x ++ expandBlocks bs)
+      rw [run_append x n m,List.append_assoc]
     · simp [pushRun,z,h,expandBlocks]
 
 theorem compact_expand (bs : List DiskBlock) :
