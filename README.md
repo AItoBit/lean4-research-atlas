@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Independent Boolean masks preserve ordered sieve results | Can job identifiers detect missing or duplicated masks? |
+| Primes | Tagged and strict checks for independent sieve outputs | Can rejection witnesses reduce verification cost? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -159,9 +159,15 @@ Each block can filter the original candidate list independently. Theorem interse
 
 The checked reducer rejects any mask with a mismatched length. Theorem checked_cache_segment requires the returned masks to be a permutation of the expected outputs for the same candidates. Length checks alone cannot detect missing jobs or incorrect bits. The implementation establishes functional correctness without launching parallel workers.
 
+### Checking returned jobs
+
+Each MaskResult carries a batch ID, block index and bit list. Theorem tagged_accepts characterizes the lightweight checks. Indices must be a permutation of the expected range, batch IDs must match and every mask must have one bit per candidate. Correct outputs may arrive in any order. Distinct batches should use distinct IDs.
+
+Theorem wrong_bit_example shows that a correctly tagged single bit can wrongly retain 4 when sieving with 2. The strict reducer recomputes all expected results and checks the full permutation, including bits. Theorem strict_segment guarantees that any accepted output for a valid cache segment is exactly the prime schedule. This costs a second computation of the masks.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,288 nonblank lines and 434 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,412 nonblank lines and 450 theorem declarations including private lemmas.
 
 ```sh
 lake build

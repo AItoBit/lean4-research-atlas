@@ -3423,4 +3423,151 @@ theorem checked_cache_segment {upper start len : Nat} (cache : LayerCache upper)
   rw [checked_exact jobs,markLayers_eq,cache.valid,← segment_correct lo hi]
   rfl
 
+structure MaskResult where
+  batchId : Nat
+  index : Nat
+  bits : List Bool
+  deriving DecidableEq, Repr
+
+def expectedResults (tag : Nat) (layers : Layers) (xs : List Nat) (start : Nat := 0) :=
+  (layers.zipIdx start).map (fun job => MaskResult.mk tag job.2 (maskFor job.1 xs))
+
+theorem expected_indices (tag : Nat) (layers : Layers) (xs : List Nat) (start : Nat) :
+    (expectedResults tag layers xs start).map MaskResult.index =
+      List.range' start layers.length := by
+  induction layers generalizing start with
+  | nil => rfl
+  | cons b bs ih =>
+    rw [List.length_cons,List.range'_succ,← ih]
+    rfl
+
+theorem expected_bits (tag : Nat) (layers : Layers) (xs : List Nat) (start : Nat) :
+    (expectedResults tag layers xs start).map MaskResult.bits =
+      layers.map (fun b => maskFor b xs) := by
+  induction layers generalizing start with
+  | nil => rfl
+  | cons b bs ih =>
+    rw [List.map_cons,← ih (start+1)]
+    rfl
+
+def CompleteBatch (tag count : Nat) (jobs : List MaskResult) : Prop :=
+  (jobs.map MaskResult.index).Perm (List.range count) ∧
+  ∀ job ∈ jobs, job.batchId = tag
+
+def checkTags (tag count : Nat) (jobs : List MaskResult) : Bool :=
+  decide ((jobs.map MaskResult.index).Perm (List.range count)) &&
+    jobs.all (fun job => decide (job.batchId = tag))
+
+theorem checkTags_iff (tag count : Nat) (jobs : List MaskResult) :
+    checkTags tag count jobs = true ↔ CompleteBatch tag count jobs := by
+  simp only [checkTags,CompleteBatch,Bool.and_eq_true,decide_eq_true_eq,List.all_eq_true]
+
+theorem expected_complete (tag : Nat) (layers : Layers) (xs : List Nat) :
+    CompleteBatch tag layers.length (expectedResults tag layers xs) := by
+  constructor
+  · rw [expected_indices,List.range_eq_range']
+  · intro j hj
+    obtain ⟨_,_,rfl⟩ := List.mem_map.mp hj
+    rfl
+
+def taggedReduce (tag count : Nat) (xs : List Nat) (jobs : List MaskResult) :=
+  if checkTags tag count jobs then checkedMasks xs (jobs.map MaskResult.bits) else none
+
+theorem tagged_accepts (tag count : Nat) (xs : List Nat) (jobs : List MaskResult) :
+    (taggedReduce tag count xs jobs).isSome = true ↔
+      CompleteBatch tag count jobs ∧ ∀ j ∈ jobs, j.bits.length = xs.length := by
+  unfold taggedReduce
+  split
+  next ok =>
+    rw [checked_accepts]
+    simp [(checkTags_iff _ _ _).mp ok]
+  next bad =>
+    rw [checkTags_iff] at bad
+    simp [bad]
+
+variable {tag count : Nat} {xs : List Nat} {jobs : List MaskResult}
+
+theorem rejected_batch (bad : ¬ CompleteBatch tag count jobs) :
+    taggedReduce tag count xs jobs = none := by
+  rw [taggedReduce,if_neg (fun h => bad ((checkTags_iff _ _ _).mp h))]
+
+theorem missing_job {i : Nat} (valid : i < count) (missing : i ∉ jobs.map MaskResult.index) :
+    taggedReduce tag count xs jobs = none := by
+  apply rejected_batch
+  exact fun h => missing (h.1.mem_iff.mpr (List.mem_range.mpr valid))
+
+theorem duplicate_job (dup : ¬ (jobs.map MaskResult.index).Nodup) :
+    taggedReduce tag count xs jobs = none :=
+  rejected_batch (fun h => dup (h.1.symm.nodup List.nodup_range))
+
+theorem out_of_range {j : MaskResult} (mem : j ∈ jobs) (outside : count ≤ j.index) :
+    taggedReduce tag count xs jobs = none := by
+  apply rejected_batch
+  intro h
+  have lt := List.mem_range.mp (h.1.mem_iff.mp (List.mem_map_of_mem mem))
+  omega
+
+theorem stale_batch {j : MaskResult} (mem : j ∈ jobs) (stale : j.batchId ≠ tag) :
+    taggedReduce tag count xs jobs = none :=
+  rejected_batch (fun h => stale (h.2 j mem))
+
+theorem tagged_correct {layers : Layers}
+    (perm : jobs.Perm (expectedResults tag layers xs)) :
+    taggedReduce tag layers.length xs jobs = some (markLayers layers xs) := by
+  have complete := expected_complete tag layers xs
+  have ok : CompleteBatch tag layers.length jobs :=
+    ⟨(perm.map MaskResult.index).trans complete.1,
+      fun j hj => complete.2 j (perm.mem_iff.mp hj)⟩
+  rw [taggedReduce,if_pos ((checkTags_iff _ _ _).mpr ok)]
+  apply checked_exact
+  rw [← expected_bits tag layers xs 0]
+  exact perm.map MaskResult.bits
+
+def strictReduce (tag : Nat) (layers : Layers) (xs : List Nat) (jobs : List MaskResult) :=
+  if jobs.Perm (expectedResults tag layers xs) then
+    taggedReduce tag layers.length xs jobs
+  else none
+
+theorem strict_spec (tag : Nat) (layers : Layers) (xs : List Nat)
+    (jobs : List MaskResult) (ys : List Nat) :
+    strictReduce tag layers xs jobs = some ys ↔
+      jobs.Perm (expectedResults tag layers xs) ∧ ys = markLayers layers xs := by
+  unfold strictReduce
+  split
+  next ok =>
+    rw [tagged_correct ok]
+    simp [ok,eq_comm]
+  next bad => simp [bad]
+
+theorem strict_none (tag : Nat) (layers : Layers) (xs : List Nat)
+    (jobs : List MaskResult) :
+    strictReduce tag layers xs jobs = none ↔ ¬ jobs.Perm (expectedResults tag layers xs) := by
+  unfold strictReduce
+  split
+  next ok => rw [tagged_correct ok]; simp [ok]
+  next bad => simp [bad]
+
+theorem strict_permutation {layers : Layers} {other : List MaskResult}
+    (perm : jobs.Perm other) :
+    strictReduce tag layers xs jobs = strictReduce tag layers xs other := by
+  by_cases ok : jobs.Perm (expectedResults tag layers xs)
+  · have right := perm.symm.trans ok
+    exact ((strict_spec _ _ _ _ _).mpr ⟨ok,rfl⟩).trans
+      ((strict_spec _ _ _ _ _).mpr ⟨right,rfl⟩).symm
+  · have bad : ¬ other.Perm (expectedResults tag layers xs) := fun h => ok (perm.trans h)
+    rw [(strict_none _ _ _ _).mpr ok,(strict_none _ _ _ _).mpr bad]
+
+theorem strict_segment {upper start len : Nat} (cache : LayerCache upper)
+    (lo : 2 ≤ start) (hi : start+len ≤ upper+1) {ys : List Nat}
+    (ok : strictReduce tag cache.layers (List.range' start len) jobs = some ys) :
+    ys = primeSchedule start len := by
+  have eq := ((strict_spec _ _ _ _ _).mp ok).2
+  rw [eq,markLayers_eq,cache.valid,← segment_correct lo hi]
+  rfl
+
+theorem wrong_bit_example :
+    taggedReduce 7 1 [4] [⟨7,0,[true]⟩] = some [4] ∧
+    markLayers [[2]] [4] = [] ∧
+    strictReduce 7 [[2]] [4] [⟨7,0,[true]⟩] = none := by decide
+
 end Primes
