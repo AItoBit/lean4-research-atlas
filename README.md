@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Global minimum over all input permutations | How many input orders attain the minimum? |
+| Geometry | Exact excess over the minimum and distance to the maximum | Which intermediate costs are attainable? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -871,9 +871,15 @@ A permutation can interleave records from different centers. It can also change 
 
 Consequently, `global_frequency_minimum` compares the replay cost with the grouping cost of every input permutation. Theorem `optimal_input_iff` characterizes all minimizers by nonincreasing row sizes in order of discovery from the right. For example, A,B,A and B,A,A both attain the minimum for two copies of A and one of B. A,A,B takes one extra test because it opens the less frequent center first. These statements concern the grouping counter alone.
 
+### Measuring the cost of an ordering
+
+For each pair of rows in discovery order with sizes a then b, charge max(b−a, 0). Theorem `exact_replay_saving` identifies the sum with the exact number of center comparisons saved by an optimal replay. For sizes 1, 4, 2 the charges are 3, 1 and 0, explaining the entire gap from 12 tests to 8.
+
+Theorem `opposite_budget` shows that an order and its reverse together use (g+1)n−2g comparisons for n records in g groups. The reverse order is realized by concatenating the original rows and scanning the result from the right. Theorem `worst_input_iff` characterizes all maximizing inputs by nondecreasing frequencies. Applying the same penalty to the reverse order measures the gap to the maximum. In the example the maximum is 14 tests, two above the original cost.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,475 nonblank lines and 1,498 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,580 nonblank lines and 1,513 theorem declarations including private lemmas.
 
 ```sh
 lake build
