@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Seven fixed positions realize every triple of positive integer tie bonuses | Are seven positions necessary? |
+| Geometry | Seven records are necessary and sufficient for three prescribed positive tie bonuses | Are seven distinct rational locations necessary? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -783,9 +783,15 @@ Fix any positive integers a < b < c. At the same positions as the sharp example,
 
 The proof of `prescribed_scores` computes the 26 feasible selections with symbolic weights. The theorem `prescribed_winners` certifies the two adjacent winning sizes at each designated bonus. Monotonicity then rules out any other cross-size ties, including at zero. The final statement `prescribed_ties` is an equivalence for every natural bonus.
 
+### Why six records cannot suffice
+
+Three strictly increasing positive tie bonuses force winning selections of sizes one, two, three and four by monotonicity. At positive bonus a winning selection cannot be contained in a larger feasible one, since adding a disk strictly increases the score. Thus the singleton winner lies outside all three larger selections.
+
+Let Q be the four-disk winner. The pair must contain a record p outside Q. If there are at most six records, the singleton, p and Q exhaust them. The triple must then contain p as well. Write the pair as p and q, with q in Q. Choose a triple member y outside the pair. It belongs to Q, so it is compatible with q, and the triple shows compatibility with p. This extends the winning pair, a contradiction. Combined with the preceding construction, seven is the minimum input length.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,938 nonblank lines and 1,339 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,093 nonblank lines and 1,345 theorem declarations including private lemmas.
 
 ```sh
 lake build
