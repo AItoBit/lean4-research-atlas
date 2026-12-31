@@ -10006,6 +10006,7 @@ theorem two_denominator (m n : Nat) (hm : 0 < m) (hn : 0 < n) :
     exact reduced_share_exact _ _ _ (Nat.dvd_refl _)
   · have h := (two_denominator_test m n _ hm hn).mp (Nat.dvd_refl _)
     obtain ⟨p,hp⟩ := h
+    rw [pairDen,Nat.gcd_comm (m+n)]
     change (lowestTerms (2*m*n) (m+n)).2 ∣ _
     apply lowest_divides _ _ p _ (by omega)
     rw [Nat.mul_comm p,← hp,Nat.mul_comm]
@@ -10024,7 +10025,7 @@ theorem partner_criterion (m n : Nat) (hm : 0 < m) (hn : 0 < n) :
   · intro h
     exact (Nat.dvd_add_iff_left h).mpr sum
   · intro h
-    rw [Nat.add_comm] at sum
+    rw [Nat.add_comm (2*m*m)] at sum
     exact (Nat.dvd_add_iff_left h).mpr sum
 
 theorem partner_bound (m n : Nat) (hm : 0 < m) (hn : 0 < n)
@@ -10039,6 +10040,7 @@ theorem largest_partner (m : Nat) (hm : 0 < m) :
   have pos : 0 < 2*m*m - m := by omega
   refine ⟨pos,(partner_criterion _ _ hm pos).mpr ?_⟩
   rw [show m + (2*m*m - m) = 2*m*m by omega]
+  exact Nat.dvd_refl _
 
 def integralPartners (m : Nat) :=
   (List.range (2*m*m - m + 1)).filter (fun n => decide (0 < n ∧ m+n ∣ 2*m*m))
