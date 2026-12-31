@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Certified rejection witnesses and exact strike-test counts | Can indexed witnesses avoid a linear membership test? |
+| Primes | Indexed rejection certificates preserve sieve output | Can several rows share one indexed table? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -171,9 +171,15 @@ The alternative certifiedFilter consumes one optional divisor per candidate. A s
 
 With m candidates, b block primes and s survivors, row_exact_cost gives s times b plus m minus s strike tests. Theorem row_budget compares this to a fresh first-hit search. For 2 through 1000 the 11 base primes leave 168 survivors, requiring 2679 strike tests versus 3440. This count excludes divisor membership checks, certificate production, allocation and arithmetic costs. It is not a timing result.
 
+### Indexed rejection certificates
+
+The indexedFilter interface uses keep or drop i for each candidate. The index is zero-based. In the table [2,3,5], drop 2 selects 5 and certifies the removal of 30. Index 3 is out of bounds. A keep claim still requires a full check. Theorems bad_index and indexed_wrong_length cover malformed inputs.
+
+A drop claim uses a checked array lookup instead of a list membership scan. Theorem index_agreement proves that both verifiers return the same list whenever both accept against the same block. Preparing the table and locating witnesses still have costs. No timing improvement is claimed.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,560 nonblank lines and 466 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,698 nonblank lines and 481 theorem declarations including private lemmas.
 
 ```sh
 lake build

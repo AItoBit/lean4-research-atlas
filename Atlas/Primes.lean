@@ -3742,4 +3742,163 @@ theorem row_exact_cost {ps xs : List Nat} {ws : List (Option Nat)}
         rw [if_neg (by simp [bad]),witnessTests]
         omega
 
+inductive IndexClaim where
+  | keep
+  | drop (position : Nat)
+  deriving DecidableEq, Repr
+
+def indexClaim (ps : List Nat) (x : Nat) : IndexClaim :=
+  let i := ps.findIdx (strikes x)
+  if i < ps.length then .drop i else .keep
+
+def checkIndex (table : Array Nat) (x : Nat) : IndexClaim → Bool
+  | .keep => table.all (fun p => decide (x < p*p ∨ x % p ≠ 0))
+  | .drop i =>
+    match table[i]? with
+    | none => false
+    | some p => strikes x p
+
+theorem bad_index {table : Array Nat} {i : Nat} (outside : table.size ≤ i) (x : Nat) :
+    checkIndex table x (.drop i) = false := by
+  rw [checkIndex,Array.getElem?_eq_none_iff.mpr outside]
+
+theorem keep_iff (table : Array Nat) (x : Nat) :
+    checkIndex table x .keep = survivesBlock table.toList x := by
+  apply Bool.eq_iff_iff.mpr
+  rw [checkIndex,Array.all_eq_true,survivesBlock,List.all_eq_true]
+  constructor
+  · intro test p mem
+    obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp mem
+    rw [Array.getElem?_toList] at hi
+    obtain ⟨bound,rfl⟩ := Array.getElem?_eq_some_iff.mp hi
+    exact test i bound
+  · intro test i hi
+    apply test
+    apply List.mem_of_getElem? (i := i)
+    rw [Array.getElem?_toList]
+    exact Array.getElem?_eq_some_iff.mpr ⟨hi,rfl⟩
+
+theorem drop_iff (table : Array Nat) (x i : Nat) :
+    checkIndex table x (.drop i) = true ↔
+      ∃ p, table[i]? = some p ∧ strikes x p = true := by
+  rw [checkIndex]
+  cases table[i]? <;> simp
+
+theorem index_factor {table : Array Nat} {x i : Nat} (pr : AllPrime table.toList)
+    (accepted : checkIndex table x (.drop i) = true) :
+    ∃ p, table[i]? = some p ∧ Factor x p := by
+  obtain ⟨p,lookup,hit⟩ := (drop_iff _ _ _).mp accepted
+  refine ⟨p,lookup,witness_factor pr ?_⟩
+  rw [acceptsWitness,Bool.and_eq_true,List.contains_iff_mem]
+  exact ⟨List.mem_of_getElem? (i := i) (by rw [Array.getElem?_toList]; exact lookup),hit⟩
+
+theorem lookup_first (ps : List Nat) (x : Nat) :
+    ps[ps.findIdx (strikes x)]? = witnessFor ps x := by
+  unfold witnessFor
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    rw [List.findIdx_cons,List.find?_cons]
+    cases h : strikes x p <;> simp [h,ih]
+
+theorem index_complete (ps : List Nat) (x : Nat) :
+    checkIndex ps.toArray x (indexClaim ps x) = true := by
+  unfold indexClaim
+  dsimp only
+  split
+  next bound =>
+    apply (drop_iff _ _ _).mpr
+    have lookup := lookup_first ps x
+    cases h : witnessFor ps x with
+    | none =>
+      rw [h] at lookup
+      have := List.getElem?_eq_none_iff.mp lookup
+      omega
+    | some p =>
+      exact ⟨p,by rw [List.getElem?_toArray,lookup,h],List.find?_some h⟩
+  next outside =>
+    rw [keep_iff,List.toList_toArray,← no_strike,← lookup_first]
+    exact List.getElem?_eq_none_iff.mpr (by omega)
+
+def keepBit : IndexClaim → Bool
+  | .keep => true
+  | .drop _ => false
+
+theorem index_sound {table : Array Nat} {x : Nat} {claim : IndexClaim}
+    (ok : checkIndex table x claim = true) : keepBit claim = survivesBlock table.toList x := by
+  cases claim with
+  | keep => rw [keep_iff] at ok; exact ok.symm
+  | drop i =>
+    obtain ⟨p,lookup,hit⟩ := (drop_iff _ _ _).mp ok
+    have mem : p ∈ table.toList :=
+      List.mem_of_getElem? (i := i) (by rw [Array.getElem?_toList]; exact lookup)
+    exact (strike_rejects mem hit).symm
+
+def checkClaims (table : Array Nat) : List Nat → List IndexClaim → Bool
+  | [], [] => true
+  | x :: xs, claim :: cs => checkIndex table x claim && checkClaims table xs cs
+  | _, _ => false
+
+theorem claims_complete (ps xs : List Nat) :
+    checkClaims ps.toArray xs (xs.map (indexClaim ps)) = true := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih => rw [List.map_cons,checkClaims,index_complete,ih]; rfl
+
+theorem claims_mask {table : Array Nat} {xs : List Nat} {cs : List IndexClaim}
+    (ok : checkClaims table xs cs = true) :
+    cs.map keepBit = maskFor table.toList xs := by
+  induction xs generalizing cs with
+  | nil => cases cs <;> simp [checkClaims,maskFor] at *
+  | cons x xs ih =>
+    cases cs with
+    | nil => contradiction
+    | cons c cs =>
+      rw [checkClaims,Bool.and_eq_true] at ok
+      rw [List.map_cons,index_sound ok.1,ih ok.2]
+      rfl
+
+theorem claims_length {table : Array Nat} {xs : List Nat} {cs : List IndexClaim}
+    (ok : checkClaims table xs cs = true) : cs.length = xs.length := by
+  have eq := congrArg List.length (claims_mask ok)
+  simpa [maskFor] using eq
+
+def indexedFilter (table : Array Nat) (xs : List Nat) (cs : List IndexClaim) :=
+  if checkClaims table xs cs then some (applyMask (cs.map keepBit) xs) else none
+
+theorem indexed_spec (table : Array Nat) (xs : List Nat) (cs : List IndexClaim)
+    (ys : List Nat) :
+    indexedFilter table xs cs = some ys ↔
+      checkClaims table xs cs = true ∧ ys = markBlock table.toList xs := by
+  unfold indexedFilter
+  split
+  next ok => rw [claims_mask ok,apply_aligned]; simp [ok,eq_comm]
+  next bad => simp [bad]
+
+theorem indexed_complete (ps xs : List Nat) :
+    indexedFilter ps.toArray xs (xs.map (indexClaim ps)) = some (markBlock ps xs) := by
+  apply (indexed_spec _ _ _ _).mpr
+  exact ⟨claims_complete ps xs,by rw [List.toList_toArray]⟩
+
+theorem indexed_wrong_length {xs : List Nat} {cs : List IndexClaim}
+    (mismatch : cs.length ≠ xs.length) (table : Array Nat) :
+    indexedFilter table xs cs = none := by
+  rw [indexedFilter,if_neg (fun ok => mismatch (claims_length ok))]
+
+theorem indexed_segment {upper start len : Nat} (lo : 2 ≤ start)
+    (hi : start+len ≤ upper+1) {cs : List IndexClaim} {ys : List Nat}
+    (ok : indexedFilter (basePrimes upper).toArray (List.range' start len) cs = some ys) :
+    ys = primeSchedule start len := by
+  have eq := ((indexed_spec _ _ _ _).mp ok).2
+  rw [List.toList_toArray] at eq
+  exact eq.trans (segment_correct lo hi)
+
+theorem index_agreement {ps xs ys zs : List Nat} {cs : List IndexClaim}
+    {ws : List (Option Nat)}
+    (a : indexedFilter ps.toArray xs cs = some ys)
+    (b : certifiedFilter ps xs ws = some zs) : ys = zs := by
+  have eq := ((indexed_spec _ _ _ _).mp a).2
+  rw [List.toList_toArray] at eq
+  exact eq.trans ((certified_spec _ _ _ _).mp b).2.symm
+
 end Primes
