@@ -3874,4 +3874,96 @@ theorem mixed_optimal : fractionValid mixedCorners ∧ mixedCorners.length = 4 :
 theorem interior_rejected :
     checkFraction [⟨(2,2),2,by decide⟩,⟨(8,3),3,by decide⟩] = false := by decide
 
+def contentFactor (p : FractionCenter) : Int :=
+  Int.gcd p.den (Int.gcd p.num.1 p.num.2 : Int)
+
+theorem factor_den (p : FractionCenter) : contentFactor p ∣ p.den :=
+  Int.gcd_dvd_left
+
+theorem factor_coords (p : FractionCenter) :
+    contentFactor p ∣ p.num.1 ∧ contentFactor p ∣ p.num.2 := by
+  have h : contentFactor p ∣ (Int.gcd p.num.1 p.num.2 : Int) := Int.gcd_dvd_right
+  exact ⟨Int.dvd_trans h Int.gcd_dvd_left,Int.dvd_trans h Int.gcd_dvd_right⟩
+
+theorem factor_positive (p : FractionCenter) : 0 < contentFactor p := by
+  have nn : 0 ≤ contentFactor p := by unfold contentFactor; omega
+  obtain ⟨k,hk⟩ := factor_den p
+  have pos := p.positive
+  apply Classical.byContradiction
+  intro h
+  rw [show contentFactor p = 0 by omega,Int.zero_mul] at hk
+  omega
+
+def reduceCenter (p : FractionCenter) : FractionCenter where
+  num := quotientPoint (contentFactor p) p.num
+  den := p.den / contentFactor p
+  positive := Int.ediv_pos_of_pos_of_dvd p.positive (Int.le_of_lt (factor_positive p)) (factor_den p)
+
+theorem recover_den (p : FractionCenter) :
+    (reduceCenter p).den * contentFactor p = p.den :=
+  Int.ediv_mul_cancel (factor_den p)
+
+theorem recover_coords (p : FractionCenter) :
+    dilate (contentFactor p) (reduceCenter p).num = p.num := by
+  obtain ⟨hx,hy⟩ := factor_coords p
+  apply Prod.ext
+  · change contentFactor p * (p.num.1 / contentFactor p) = p.num.1
+    rw [Int.mul_comm,Int.ediv_mul_cancel hx]
+  · change contentFactor p * (p.num.2 / contentFactor p) = p.num.2
+    rw [Int.mul_comm,Int.ediv_mul_cancel hy]
+
+theorem covers_reduce {ps : List FractionCenter} {d : Int} (h : CoversGrid ps d) :
+    CoversGrid (ps.map reduceCenter) d := by
+  refine ⟨h.1,?_⟩
+  intro q hq
+  obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hq
+  obtain ⟨k,hk,eq⟩ := h.2 p hp
+  exact ⟨contentFactor p*k,Int.mul_pos (factor_positive p) hk,by
+    rw [← Int.mul_assoc,recover_den,eq]⟩
+
+theorem reduce_on_grid {ps : List FractionCenter} {d : Int} (h : CoversGrid ps d)
+    {p : FractionCenter} (hp : p ∈ ps) :
+    onGrid d (reduceCenter p) = onGrid d p := by
+  obtain ⟨k,_,eq⟩ := h.2 p hp
+  have alt : d = (reduceCenter p).den * (contentFactor p * k) := by
+    rw [← Int.mul_assoc,recover_den,eq]
+  unfold onGrid
+  rw [show d / (reduceCenter p).den = contentFactor p * k by
+        rw [alt,Int.mul_ediv_cancel_left _ (Int.ne_of_gt (reduceCenter p).positive)],
+      eq,Int.mul_ediv_cancel_left k (Int.ne_of_gt p.positive),
+      Int.mul_comm (contentFactor p) k,← dilate_comp,recover_coords]
+
+theorem reduce_check_at {ps : List FractionCenter} {d : Int} (h : CoversGrid ps d) :
+    checkAt (ps.map reduceCenter) d = checkAt ps d := by
+  unfold checkAt
+  have e : ps.map (onGrid d ∘ reduceCenter) = ps.map (onGrid d) :=
+    List.map_congr_left (fun _ hp => reduce_on_grid h hp)
+  rw [List.map_map,e]
+
+theorem reduce_valid (ps : List FractionCenter) :
+    fractionValid (ps.map reduceCenter) ↔ fractionValid ps := by
+  have h := least_covers ps
+  rw [← checkAt_iff _ (covers_reduce h),reduce_check_at h,checkAt_iff _ h]
+
+def reducedCheck (ps : List FractionCenter) := compactCheck (ps.map reduceCenter)
+
+theorem reduced_eq (ps : List FractionCenter) :
+    reducedCheck ps = checkFraction ps := by
+  have eq : reducedCheck ps = true ↔ checkFraction ps = true := by
+    rw [reducedCheck,compact_eq,fraction_check_iff,reduce_valid,fraction_check_iff]
+  cases h : reducedCheck ps <;> cases g : checkFraction ps <;> simp_all
+
+theorem reduced_scale_le (ps : List FractionCenter) :
+    leastGrid (ps.map reduceCenter) ≤ leastGrid ps := by
+  have := least_minimal (covers_reduce (least_covers ps))
+  omega
+
+theorem shared_reduced :
+    leastGrid (sharedFactors.map reduceCenter) = 1 ∧ reducedCheck sharedFactors = true := by
+  decide
+
+theorem partial_reduction :
+    let p : FractionCenter := ⟨(9,12),6,by decide⟩
+    (reduceCenter p).den = 2 ∧ (reduceCenter p).num = (3,4) := by decide
+
 end Packing
