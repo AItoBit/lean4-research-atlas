@@ -6043,7 +6043,11 @@ theorem count_member {xs : List PrizeDisk} {k w n : Nat} :
 theorem count_positive_iff {xs : List PrizeDisk} {k w n : Nat}
     (mem : (k,w,n) ∈ countWinners xs) : 0 < n ↔ k ≤ maxCount xs := by
   obtain ⟨_,_,eq⟩ := count_member.mp mem
-  rw [eq,List.length_pos_iff,List.ne_nil_iff_exists_mem]
+  have nonempty (l : List (List PrizeDisk)) : l ≠ [] ↔ ∃ x, x ∈ l := by
+    cases l with
+    | nil => simp
+    | cons x xs => exact ⟨fun _ => ⟨x,by simp⟩,fun _ => by simp⟩
+  rw [eq,List.length_pos_iff,nonempty]
   constructor
   · rintro ⟨ys,hy⟩
     obtain ⟨choice,len⟩ := List.mem_filter.mp (List.mem_filter.mp hy).1
