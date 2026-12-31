@@ -9747,4 +9747,100 @@ theorem reduced_fraction (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) :
 theorem reduced_thousands :
     reducedDen [1000,1000,1000] = 1 ∧ reducedNumerator [1000,1000,1000] = 5997 := by decide
 
+def lowestTerms (a b : Nat) : Nat × Nat :=
+  (a / Nat.gcd a b, b / Nat.gcd a b)
+
+theorem common_positive_nat (a b : Nat) (hb : 0 < b) : 0 < Nat.gcd a b :=
+  Nat.pos_of_dvd_of_pos (Nat.gcd_dvd_right a b) hb
+
+theorem lowest_restore (a b : Nat) :
+    (lowestTerms a b).1 * Nat.gcd a b = a ∧
+    (lowestTerms a b).2 * Nat.gcd a b = b :=
+  ⟨Nat.div_mul_cancel (Nat.gcd_dvd_left _ _),Nat.div_mul_cancel (Nat.gcd_dvd_right _ _)⟩
+
+theorem lowest_positive (a b : Nat) (hb : 0 < b) : 0 < (lowestTerms a b).2 := by
+  have e := (lowest_restore a b).2
+  apply Classical.byContradiction
+  intro h
+  have z : (lowestTerms a b).2 = 0 := by omega
+  rw [z,Nat.zero_mul] at e
+  omega
+
+theorem lowest_cross (a b : Nat) :
+    (lowestTerms a b).1 * b = a * (lowestTerms a b).2 := by
+  obtain ⟨u,v⟩ := lowest_restore a b
+  calc
+    _ = (lowestTerms a b).1 * ((lowestTerms a b).2 * Nat.gcd a b) := by rw [v]
+    _ = (lowestTerms a b).1 * Nat.gcd a b * (lowestTerms a b).2 := by ac_rfl
+    _ = _ := by rw [u]
+
+theorem lowest_divides (a b p q : Nat) (hb : 0 < b) (eq : p*b = a*q) :
+    (lowestTerms a b).2 ∣ q := by
+  have left : b ∣ q*a := ⟨p,by rw [Nat.mul_comm q,← eq,Nat.mul_comm]⟩
+  have h := Nat.dvd_gcd left (Nat.dvd_mul_left b q)
+  rw [Nat.gcd_mul_left] at h
+  obtain ⟨k,hk⟩ := h
+  refine ⟨k,Nat.eq_of_mul_eq_mul_right (common_positive_nat a b hb) ?_⟩
+  rw [hk,Nat.mul_right_comm (lowestTerms a b).2 k,(lowest_restore a b).2]
+
+theorem lowest_multiples (a b p q : Nat) (hb : 0 < b) :
+    p*b = a*q ↔ ∃ k, p = (lowestTerms a b).1*k ∧ q = (lowestTerms a b).2*k := by
+  constructor
+  · intro eq
+    obtain ⟨k,hk⟩ := lowest_divides a b p q hb eq
+    refine ⟨k,Nat.eq_of_mul_eq_mul_right hb ?_,hk⟩
+    rw [eq,hk,Nat.mul_right_comm (lowestTerms a b).1 k,lowest_cross,Nat.mul_assoc]
+  · rintro ⟨k,rfl,rfl⟩
+    rw [Nat.mul_right_comm (lowestTerms a b).1 k,lowest_cross,Nat.mul_assoc]
+
+theorem lowest_coprime (a b : Nat) (hb : 0 < b) :
+    Nat.gcd (lowestTerms a b).1 (lowestTerms a b).2 = 1 := by
+  have e := Nat.gcd_mul_left (Nat.gcd a b) (lowestTerms a b).1 (lowestTerms a b).2
+  rw [Nat.mul_comm (Nat.gcd a b) (lowestTerms a b).1,
+    Nat.mul_comm (Nat.gcd a b) (lowestTerms a b).2,
+    (lowest_restore a b).1,(lowest_restore a b).2] at e
+  apply Nat.eq_of_mul_eq_mul_left (common_positive_nat a b hb)
+  rw [← e,Nat.mul_one]
+
+def exactMean (ns : List Nat) := lowestTerms (reducedNumerator ns) (reducedDen ns)
+
+theorem mean_representation (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) (p q : Nat) :
+    p * orderFactorial (frequencyMass ns) = frequencyTotal ns * q ↔
+      ∃ k, p = (exactMean ns).1*k ∧ q = (exactMean ns).2*k := by
+  obtain ⟨hd,h⟩ := reduced_fraction ns pos
+  rw [exactMean,← lowest_multiples _ _ _ _ hd]
+  constructor
+  · intro e
+    apply Nat.eq_of_mul_eq_mul_right (factorial_positive (frequencyMass ns))
+    rw [Nat.mul_right_comm p,e,Nat.mul_right_comm (reducedNumerator ns) q,h,
+      Nat.mul_right_comm (frequencyTotal ns)]
+  · intro e
+    apply Nat.eq_of_mul_eq_mul_right hd
+    rw [Nat.mul_right_comm p,e,Nat.mul_right_comm (reducedNumerator ns) q,h,
+      Nat.mul_right_comm (frequencyTotal ns)]
+
+theorem mean_minimal (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) (p q : Nat) (hq : 0 < q)
+    (e : p * orderFactorial (frequencyMass ns) = frequencyTotal ns * q) :
+    (exactMean ns).2 ≤ q := by
+  obtain ⟨k,_,eq⟩ := (mean_representation ns pos p q).mp e
+  exact Nat.le_of_dvd hq ⟨k,eq⟩
+
+theorem mean_integral (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) :
+    orderFactorial (frequencyMass ns) ∣ frequencyTotal ns ↔ (exactMean ns).2 = 1 := by
+  constructor
+  · rintro ⟨p,hp⟩
+    have le := mean_minimal ns pos p 1 (by decide) (by rw [hp,Nat.mul_one,Nat.mul_comm])
+    have gt := lowest_positive _ _ (reduced_fraction ns pos).1
+    unfold exactMean at le ⊢
+    omega
+  · intro one
+    have e := (mean_representation ns pos (exactMean ns).1 1).mpr
+      ⟨1,by simp,by simp [one]⟩
+    rw [Nat.mul_one,Nat.mul_comm] at e
+    exact ⟨_,e.symm⟩
+
+theorem final_cancellation :
+    reducedDen [1,1,3] = 2 ∧ exactMean [1,1,3] = (6,1) ∧
+    exactMean [2,1,1] = (14,3) ∧ exactMean [] = (0,1) := by decide
+
 end Packing
