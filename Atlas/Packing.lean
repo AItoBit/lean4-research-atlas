@@ -5199,22 +5199,27 @@ theorem prize_no_second {a b : PrizeDisk} {xs : List PrizeDisk} (same : SameLoca
   have sub : [b,b].Sublist (b::xs) := .cons₂ b (List.singleton_sublist.mpr mem)
   exact duplicate_invalid b.1 (fraction_sublist h (sub.map Prod.fst))
 
+theorem expose_member {α : Type} [DecidableEq α] {a : α} {xs : List α} (h : a ∈ xs) :
+    ∃ ys, xs.Perm (a::ys) ∧ ys.Sublist xs :=
+  ⟨_,List.perm_cons_erase h,List.erase_sublist⟩
+
+theorem expose_available {α : Type} [DecidableEq α] {a : α} {xs ys : List α}
+    (mem : a ∈ xs) (sub : ys.Sublist xs) (absent : a ∉ ys) :
+    ∃ zs, xs.Perm (a::zs) ∧ (a::ys).Sublist (a::zs) := by
+  have e := List.Sublist.erase a sub
+  rw [List.erase_of_not_mem absent] at e
+  exact ⟨_,List.perm_cons_erase mem,.cons₂ a e⟩
+
 theorem prize_heaviest {ps : List PrizeDisk} {a b : PrizeDisk}
     (chosen : a ∈ prizeRepair ps) (available : b ∈ ps) (same : SameLocation a.1 b.1) :
     b.2 ≤ a.2 := by
   obtain ⟨sub,ok⟩ := prize_feasible ps
-  have moved := List.perm_cons_erase chosen
+  obtain ⟨ys,moved,rest⟩ := expose_member chosen
   have front := prize_reorder moved ok
   have absent := prize_no_second same front
-  have tail : ((prizeRepair ps).erase a).Sublist (ps.erase b) := by
-    have e := List.Sublist.erase b (List.erase_sublist.trans sub :
-      ((prizeRepair ps).erase a).Sublist ps)
-    rw [List.erase_of_not_mem absent] at e
-    exact e
-  have candidate : (b :: (prizeRepair ps).erase a).Sublist (b :: ps.erase b) := .cons₂ b tail
+  obtain ⟨zs,perm,candidate⟩ := expose_available available (rest.trans sub) absent
   have bound := prize_optimal candidate (prize_replace same front)
-  rw [← prize_invariant (List.perm_cons_erase available),prize_move moved,
-    prize_cons,prize_cons] at bound
+  rw [← prize_invariant perm,prize_move moved,prize_cons,prize_cons] at bound
   omega
 
 theorem later_heavier :
