@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Distinct-frequency search returns each cost once | How many orders give each cost? |
+| Geometry | A histogram counts distinct center orders at each cost | Can we compute the histogram without enumerating all labeled orders? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -889,9 +889,15 @@ For remaining row sizes [2, 2, 5], the next size is either 2 or 5. Choosing 2 re
 
 Theorems `sparse_costs_exact` and `sparse_costs_nodup` certify membership and uniqueness. Theorem `uniform_sparse` gives a singleton result when all sizes agree. This method does not count the orders producing a cost. With distinct frequencies it can still visit factorially many leaves.
 
+### How many orders produce a given cost?
+
+For centers A, B and C with frequencies 2, 2 and 1, the orders ABC and BAC cost six comparisons. ACB and BCA cost seven. CAB and CBA cost eight. The histogram records (6, 2), (7, 2) and (8, 2). Each order identifies the centers individually even though A and B have equal frequencies.
+
+Theorem `occupied_distinct` establishes that different occupied rows cannot coincide. Theorem `rowOrders_unique` excludes duplicate orders. Theorem `multiplicity_positive` links positive bins to realizable costs, and `histogram_total` gives exactly g! orders for g centers, including one empty order at g = 0. This reference algorithm enumerates labeled orders. It does not count interleavings of raw records or model their probability distribution.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,788 nonblank lines and 1,526 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,913 nonblank lines and 1,536 theorem declarations including private lemmas.
 
 ```sh
 lake build
