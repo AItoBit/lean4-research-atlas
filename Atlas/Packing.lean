@@ -2145,4 +2145,118 @@ theorem spectrum_incomplete :
   rw [grouped_count,split_count] at eq
   contradiction
 
+def rowProfile (xs : List Point) := orderedList (crossData xs xs)
+
+def localProfile (ds : Domains) := orderedList (ds.map rowProfile)
+
+theorem profile_perm {xs ys : List Point} (h : xs.Perm ys) :
+    rowProfile xs = rowProfile ys := ordered_eq (cross_perm h)
+
+theorem profile_rows {ds es : Domains} (h : RowPerm ds es) :
+    ds.map rowProfile = es.map rowProfile := by
+  induction h with
+  | nil => rfl
+  | cons p _ ih => rw [List.map_cons,List.map_cons,profile_perm p,ih]
+
+theorem profile_move (f : Point → Point)
+    (h : ∀ p q, pairData (f p) (f q) = pairData p q) (ds : Domains) :
+    localProfile (transformDomains f ds) = localProfile ds := by
+  unfold localProfile transformDomains
+  rw [List.map_map]
+  apply congrArg orderedList
+  apply List.map_congr_left
+  intro xs _
+  have e := spectrum_transform f h [xs]
+  simp only [spectrum,transformDomains,List.map_cons,List.map_nil,List.flatten_cons,
+    List.flatten_nil,List.append_nil] at e
+  exact congrArg orderedList e
+
+theorem local_invariant {ds es : Domains} (h : QueryEquiv ds es) :
+    localProfile ds = localProfile es := by
+  induction h with
+  | tiles p => exact ordered_eq (p.map rowProfile)
+  | rows p => exact congrArg orderedList (profile_rows p)
+  | shift d ds => exact (profile_move _ (data_shift d) ds).symm
+  | mirrorX ds => exact (profile_move _ data_flip ds).symm
+  | mirrorY ds => exact (profile_move _ data_flip_y ds).symm
+  | swap ds => exact (profile_move _ data_swap ds).symm
+  | symm _ ih => exact ih.symm
+  | trans _ _ left right => exact left.trans right
+
+def localCheck (ds es : Domains) :=
+  localProfile ds == localProfile es && sameQuery ds es
+
+theorem localCheck_exact (ds es : Domains) :
+    localCheck ds es = true ↔ QueryEquiv ds es := by
+  rw [localCheck,Bool.and_eq_true,beq_iff_eq,sameQuery_spec]
+  exact ⟨And.right,fun h => ⟨local_invariant h,h⟩⟩
+
+theorem rowProfile_size (xs : List Point) : (rowProfile xs).length = xs.length * xs.length := by
+  have e := spectrum_size [xs]
+  simp only [spectrum,List.flatten_cons,List.flatten_nil,List.append_nil] at e
+  exact (ordered_perm _).length_eq.trans e
+
+theorem profile_budget (ds : Domains) (k : Nat) (bound : ∀ xs ∈ ds, xs.length ≤ k) :
+    (ds.map rowProfile).flatten.length ≤ k * ds.flatten.length := by
+  induction ds with
+  | nil => simp
+  | cons xs ds ih =>
+    have a := Nat.mul_le_mul_right xs.length (bound xs (by simp))
+    have b := ih (fun ys hy => bound ys (by simp [hy]))
+    rw [List.map_cons,List.flatten_cons,List.flatten_cons,List.length_append,
+      List.length_append,rowProfile_size,Nat.mul_add]
+    exact Nat.add_le_add a b
+
+theorem profile_distinguishes : localProfile groupedPairs ≠ localProfile splitPairs := by
+  intro e
+  have p := ((ordered_perm (groupedPairs.map rowProfile)).symm.trans
+    (List.Perm.of_eq e)).trans (ordered_perm (splitPairs.map rowProfile))
+  have mem : rowProfile [(0,0),(1,0)] ∈ splitPairs.map rowProfile :=
+    p.mem_iff.mp (by simp [groupedPairs])
+  have bad (xs : List Point) (eq : rowProfile [(0,0),(1,0)] = rowProfile xs) :
+      ((1:Int),(1:Nat)) ∈ crossData xs xs := by
+    have q := ((ordered_perm (crossData [(0,0),(1,0)] [(0,0),(1,0)])).symm.trans
+      (List.Perm.of_eq eq)).trans (ordered_perm (crossData xs xs))
+    exact q.mem_iff.mp (by decide)
+  simp only [splitPairs,List.map_cons,List.map_nil,List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with a | b
+  · exact (by decide : ((1:Int),(1:Nat)) ∉ crossData [(0,0),(4,0)] [(0,0),(4,0)]) (bad _ a)
+  · exact (by decide : ((1:Int),(1:Nat)) ∉ crossData [(1,0),(5,0)] [(1,0),(5,0)]) (bad _ b)
+
+def tripleA : Domains := [[(0,0),(0,1)],[(0,2),(1,0)],[(1,1),(2,1)]]
+def tripleB : Domains := [[(0,0),(0,1)],[(0,2),(2,1)],[(1,0),(1,1)]]
+
+theorem triple_global : spectrumKey tripleA = spectrumKey tripleB := by
+  apply ordered_eq
+  apply cross_perm
+  apply List.Perm.cons (0,0)
+  apply List.Perm.cons (0,1)
+  apply List.Perm.cons (0,2)
+  exact ((List.Perm.cons (1,0) (List.Perm.swap (2,1) (1,1) [])).trans
+    (List.Perm.swap (2,1) (1,0) [(1,1)]))
+
+theorem triple_local : localProfile tripleA = localProfile tripleB := by
+  have a : rowProfile [(0,2),(1,0)] = rowProfile [(0,2),(2,1)] := by
+    apply congrArg orderedList
+    rfl
+  have b : rowProfile [(1,1),(2,1)] = rowProfile [(1,0),(1,1)] := by
+    apply congrArg orderedList
+    rfl
+  simp only [localProfile,tripleA,tripleB,List.map_cons,a,b]
+
+theorem tripleA_count : domainCount tripleA = 1 := by
+  simp [tripleA,domainCount,totalWeight,restrictAfter,sqDist]
+
+theorem tripleB_count : domainCount tripleB = 0 := by
+  simp [tripleB,domainCount,totalWeight,restrictAfter,sqDist]
+
+theorem joint_incomplete :
+    spectrumKey tripleA = spectrumKey tripleB ∧ localProfile tripleA = localProfile tripleB ∧
+    ¬ QueryEquiv tripleA tripleB := by
+  refine ⟨triple_global,triple_local,?_⟩
+  intro h
+  have eq := equivalent_counts h
+  rw [tripleA_count,tripleB_count] at eq
+  contradiction
+
 end Packing

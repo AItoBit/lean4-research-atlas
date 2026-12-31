@@ -394,9 +394,23 @@ Even both measurements together lose domain membership. Consider abstract candid
 
 Packing.spectral_exact verifies a rejection filter followed by the full key comparison. With m candidate occurrences the filter constructs m² records. It is optional and has no demonstrated speed advantage.
 
+### Distances within each domain
+
+Packing.local_invariant checks the multiset of within-domain distance records. Packing.profile_budget bounds the number of records by km for m point occurrences and maximum domain size k. This bound excludes sorting costs. Packing.profile_distinguishes separates groupedPairs from splitPairs.
+
+For the next example choose one point per row with pairwise distance at least two.
+
+| Row | tripleA | tripleB |
+| --- | --- | --- |
+| 1 | (0,0) or (0,1) | (0,0) or (0,1) |
+| 2 | (0,2) or (1,0) | (0,2) or (2,1) |
+| 3 | (1,1) or (2,1) | (1,0) or (1,1) |
+
+The unique selection in A is (0,0), (0,2), (2,1). In B every point in row 3 conflicts with both points in row 1. Packing.joint_incomplete proves that both global and local profiles agree despite the different counts. These abstract lists need not come from the square tiling. Packing.localCheck_exact retains full comparison after the filter.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,266 nonblank lines and 770 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,363 nonblank lines and 783 theorem declarations including private lemmas.
 
 ```sh
 lake build
