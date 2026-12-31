@@ -6376,8 +6376,9 @@ theorem prescribed_bound {a b c d t : Nat} (bc : b ≤ c)
     (three : c+3*d ≤ t) (four : 4*d ≤ t) :
     ∀ r ∈ scorePairs (prescribedDisks a b c), r.2 + r.1*d ≤ t := by
   rw [prescribed_scores]
-  simp only [List.forall_mem_cons,List.forall_mem_nil,and_true,Nat.one_mul,Nat.zero_mul,Nat.zero_add]
-  repeat' apply And.intro
+  intro r hr
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at hr
+  rcases hr with (rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl)
   all_goals omega
 
 theorem prescribed_winners {a b c : Nat} (ab : a < b) (bc : b < c) :
