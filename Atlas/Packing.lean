@@ -8308,4 +8308,105 @@ theorem distance_to_worst (xs : List PrizeDisk) :
   unfold slowInput
   omega
 
+theorem realize_sizes (ns : List Nat) (gs : CenterRows) (p : ns.Perm (rowSizes gs)) :
+    ∃ hs : CenterRows, hs.Perm gs ∧ rowSizes hs = ns := by
+  induction ns generalizing gs with
+  | nil =>
+    have len := p.length_eq
+    simp [rowSizes] at len
+    subst gs
+    exact ⟨[],List.Perm.refl _,rfl⟩
+  | cons n ns ih =>
+    have mem : n ∈ rowSizes gs := p.mem_iff.mp (by simp)
+    obtain ⟨r,hr,eq⟩ := List.mem_map.mp mem
+    subst n
+    obtain ⟨rest,q,_⟩ := expose_member hr
+    have both : (r.length::ns).Perm (r.length::rowSizes rest) :=
+      p.trans (q.map List.length)
+    obtain ⟨hs,hp,he⟩ := ih rest (List.Perm.cons_inv both)
+    refine ⟨r::hs,(hp.cons r).trans q.symm,?_⟩
+    change r.length::rowSizes hs = _
+    rw [he]
+
+theorem same_size_load (gs hs : CenterRows) (e : rowSizes gs = rowSizes hs) :
+    gs.flatten.length = hs.flatten.length ∧ rowLoad gs = rowLoad hs := by
+  induction gs generalizing hs with
+  | nil => cases hs <;> simp_all [rowSizes]
+  | cons r gs ih =>
+    cases hs with
+    | nil => simp [rowSizes] at e
+    | cons s hs =>
+      change r.length :: rowSizes gs = s.length :: rowSizes hs at e
+      obtain ⟨h,t⟩ := List.cons.inj e
+      obtain ⟨len,load⟩ := ih hs t
+      simp only [List.flatten_cons,List.length_append,rowLoad,h,len,load,and_self]
+
+def rowOrders : Nat → CenterRows → List CenterRows
+  | 0, _ => [[]]
+  | k+1, gs => gs.flatMap fun r =>
+      (rowOrders k (gs.erase r)).map (List.cons r)
+
+theorem rowOrders_exact (k : Nat) (gs hs : CenterRows) (len : gs.length = k) :
+    hs ∈ rowOrders k gs ↔ hs.Perm gs := by
+  induction k generalizing gs hs with
+  | zero =>
+    have empty := List.length_eq_zero_iff.mp len
+    subst gs
+    constructor
+    · intro h
+      simp [rowOrders] at h
+      subst hs
+      exact List.Perm.refl _
+    · intro h
+      have e := List.length_eq_zero_iff.mp h.length_eq
+      simp [e,rowOrders]
+  | succ k ih =>
+    rw [rowOrders,List.mem_flatMap]
+    constructor
+    · rintro ⟨r,hr,h⟩
+      obtain ⟨ts,ht,rfl⟩ := List.mem_map.mp h
+      have small : (gs.erase r).length = k := by rw [List.length_erase_of_mem hr,len]; omega
+      exact (((ih _ _ small).mp ht).cons r).trans (List.perm_cons_erase hr).symm
+    · intro h
+      cases hs with
+      | nil => have := h.length_eq; simp [len] at this
+      | cons r ts =>
+        have hr : r ∈ gs := h.mem_iff.mp (by simp)
+        have small : (gs.erase r).length = k := by rw [List.length_erase_of_mem hr,len]; omega
+        have tail := List.Perm.cons_inv (h.trans (List.perm_cons_erase hr))
+        exact ⟨r,hr,List.mem_map.mpr ⟨ts,(ih _ _ small).mpr tail,rfl⟩⟩
+
+def groupingCosts (xs : List PrizeDisk) :=
+  let gs := (partitionCenters xs).1
+  (rowOrders gs.length gs).map fun hs => rowLoad hs - gs.length
+
+theorem groupingCosts_exact (xs : List PrizeDisk) (c : Nat) :
+    c ∈ groupingCosts xs ↔ ∃ ys, xs.Perm ys ∧ (partitionCenters ys).2 = c := by
+  unfold groupingCosts
+  rw [List.mem_map]
+  constructor
+  · rintro ⟨hs,hm,rfl⟩
+    have p := (rowOrders_exact _ _ _ rfl).mp hm
+    have ok := groups_move p.symm (partition_groups xs)
+    have full := filled_move p.symm (partition_filled xs)
+    have perm : (replayRows hs).Perm xs :=
+      (flat_rows_perm ((List.reverse_perm hs).trans p)).trans (partition_perm xs)
+    refine ⟨replayRows hs,perm.symm,?_⟩
+    have e := exact_group_cost (replayRows hs)
+    rw [replay_exact _ ok full,center_count_perm perm] at e
+    unfold centerCount at e
+    omega
+  · rintro ⟨ys,p,rfl⟩
+    obtain ⟨hs,q,e⟩ := realize_sizes _ _ (input_invariants p).1.symm
+    refine ⟨hs,(rowOrders_exact _ _ _ rfl).mpr q,?_⟩
+    rw [(same_size_load _ _ e).2,exact_group_cost,← center_count_perm p]
+    unfold centerCount
+    omega
+
+theorem cost_gap :
+    let a : PrizeDisk := (⟨(1,1),1,by decide⟩,1)
+    let b : PrizeDisk := (⟨(3,3),1,by decide⟩,1)
+    let xs := [a,a,a,b]
+    3 ∈ groupingCosts xs ∧ 4 ∉ groupingCosts xs ∧ 5 ∈ groupingCosts xs := by decide
+
 end Packing
