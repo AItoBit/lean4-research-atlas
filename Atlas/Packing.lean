@@ -30,4 +30,45 @@ theorem bounded {s r : Int} {ps : List Point} (h : check s r ps = true)
     · exact he.symm ▸ h.1.1
     · exact ih h.2 ht
 
+
+
+def separated (r : Int) (p q : Point) : Prop :=
+  (2*r)^2 ≤ sqDist p q
+
+def valid (s r : Int) (ps : List Point) : Prop :=
+  0 < r ∧ (∀ p ∈ ps, inside s r p = true) ∧ ps.Pairwise (separated r)
+
+theorem check_iff (s r : Int) (ps : List Point) :
+    check s r ps = true ↔ valid s r ps := by
+  induction ps with
+  | nil => simp [check, valid]
+  | cons p ps ih =>
+    simp only [check, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, ih]
+    simp only [valid, List.forall_mem_cons, List.pairwise_cons, separated]
+    exact ⟨fun ⟨⟨a,b⟩,c,d,e⟩ => ⟨c,⟨a,d⟩,b,e⟩,
+      fun ⟨c,⟨a,d⟩,b,e⟩ => ⟨⟨a,b⟩,c,d,e⟩⟩
+
+theorem subset_valid {s r : Int} {xs ys : List Point}
+    (h : valid s r ys) (sub : xs.Sublist ys) : valid s r xs :=
+  ⟨h.1, fun p hp => h.2.1 p (sub.subset hp), h.2.2.sublist sub⟩
+
+theorem prune {s r : Int} {xs ys : List Point}
+    (bad : check s r xs = false) (sub : xs.Sublist ys) :
+    check s r ys = false := by
+  cases h : check s r ys with
+  | false => rfl
+  | true =>
+    have ok := (check_iff s r xs).mpr (subset_valid ((check_iff s r ys).mp h) sub)
+    simp [bad] at ok
+
+theorem larger_square {s t r : Int} {ps : List Point}
+    (h : check s r ps = true) (le : s ≤ t) : check t r ps = true := by
+  obtain ⟨hr, bounds, pairs⟩ := (check_iff s r ps).mp h
+  apply (check_iff t r ps).mpr
+  refine ⟨hr, ?_, pairs⟩
+  intro p hp
+  have b := bounds p hp
+  simp only [inside, decide_eq_true_eq] at b ⊢
+  omega
+
 end Packing
