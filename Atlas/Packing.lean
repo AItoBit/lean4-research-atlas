@@ -8535,4 +8535,142 @@ theorem uniform_sparse (k n : Nat) :
     rw [sparseLoads,one,List.replicate_succ]
     simp [List.erase_cons_head,ih,uniqueLabels,frequencyLoad]
 
+theorem occupied_distinct (gs : CenterRows) (ok : CenterGroups gs) (full : FilledRows gs) :
+    gs.Nodup := by
+  induction gs with
+  | nil => simp
+  | cons r gs ih =>
+    obtain ⟨_,apart,rest⟩ := ok
+    refine List.nodup_cons.mpr ⟨?_,ih rest (fun t ht => full t (List.mem_cons_of_mem _ ht))⟩
+    intro hr
+    cases r with
+    | nil => exact full [] (by simp) rfl
+    | cons a xs =>
+      exact apart a (by simp) a (List.mem_flatten.mpr ⟨_,hr,by simp⟩) rfl
+
+theorem distinct_branches {α : Type} (xs : List α) (f : α → List (List α))
+    (nd : xs.Nodup) (each : ∀ a ∈ xs, (f a).Nodup) :
+    (xs.flatMap fun a => (f a).map (List.cons a)).Nodup := by
+  induction xs with
+  | nil => simp
+  | cons x xs ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    rw [List.flatMap_cons,List.Nodup,List.pairwise_append]
+    refine ⟨?_,ih tail (fun a ha => each a (List.mem_cons_of_mem _ ha)),?_⟩
+    · have h := each x (by simp)
+      exact h.map (List.cons x) (by
+        intro a b ne eq
+        exact ne (List.cons.inj eq).2)
+    · intro a ha b hb eq
+      obtain ⟨t,_,rfl⟩ := List.mem_map.mp ha
+      obtain ⟨y,hy,mem⟩ := List.mem_flatMap.mp hb
+      obtain ⟨s,_,rfl⟩ := List.mem_map.mp mem
+      exact fresh ((List.cons.inj eq).1.symm ▸ hy)
+
+theorem rowOrders_unique (k : Nat) (gs : CenterRows) (nd : gs.Nodup) :
+    (rowOrders k gs).Nodup := by
+  induction k generalizing gs with
+  | zero => simp [rowOrders]
+  | succ k ih =>
+    rw [rowOrders]
+    apply distinct_branches _ _ nd
+    intro r hr
+    have e := (List.perm_cons_erase hr).nodup_iff.mp nd
+    exact ih _ (List.nodup_cons.mp e).2
+
+def orderFactorial : Nat → Nat
+  | 0 => 1
+  | n+1 => (n+1) * orderFactorial n
+
+theorem constant_mass {α : Type} (xs : List α) (v : Nat) :
+    totalWeight xs (fun _ => v) = xs.length * v := by
+  induction xs with
+  | nil => simp [totalWeight]
+  | cons a xs ih =>
+    change v + totalWeight xs (fun _ => v) = _
+    rw [ih,List.length_cons,Nat.succ_mul,Nat.add_comm]
+
+theorem rowOrders_count (k : Nat) (gs : CenterRows) (len : gs.length = k) :
+    (rowOrders k gs).length = orderFactorial k := by
+  induction k generalizing gs with
+  | zero => rfl
+  | succ k ih =>
+    rw [← weight_one,rowOrders,weight_flat,orderFactorial]
+    have h : gs.length * orderFactorial k = (k+1) * orderFactorial k := by rw [len]
+    rw [← h,← constant_mass]
+    apply weight_congr
+    intro r hr
+    rw [weight_one,List.length_map]
+    exact ih _ (Nat.succ.inj ((List.perm_cons_erase hr).length_eq.symm.trans len))
+
+def costMultiplicity (xs : List PrizeDisk) (c : Nat) :=
+  totalWeight (groupingCosts xs) (fun v => if c = v then 1 else 0)
+
+def costHistogram (xs : List PrizeDisk) :=
+  (sparseCosts xs).map fun c => (c,costMultiplicity xs c)
+
+theorem multiplicity_orders (xs : List PrizeDisk) (c : Nat) :
+    costMultiplicity xs c =
+      ((rowOrders (centerCount xs) (partitionCenters xs).1).filter
+        (fun hs => decide (c = rowLoad hs - centerCount xs))).length := by
+  unfold costMultiplicity groupingCosts centerCount
+  rw [weight_map,← weight_one,weight_filter]
+  simp
+
+theorem multiplicity_positive (xs : List PrizeDisk) (c : Nat) :
+    0 < costMultiplicity xs c ↔ ∃ ys, xs.Perm ys ∧ (partitionCenters ys).2 = c := by
+  rw [← groupingCosts_exact]
+  constructor
+  · intro pos
+    apply Classical.byContradiction
+    intro miss
+    have e : costMultiplicity xs c = 0 := by
+      apply weight_zero
+      intro v hv
+      have ne : c ≠ v := fun h => miss (h.symm ▸ hv)
+      simp [ne]
+    omega
+  · intro mem
+    exact weight_positive _ (fun v => if c = v then 1 else 0) mem (by simp)
+
+theorem indicator_once (cs : List Nat) (nd : cs.Nodup) (v : Nat) (mem : v ∈ cs) :
+    totalWeight cs (fun c => if c = v then 1 else 0) = 1 := by
+  induction cs with
+  | nil => simp at mem
+  | cons x cs ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    change (if x = v then 1 else 0) + totalWeight cs _ = 1
+    by_cases h : x = v
+    · subst x
+      rw [weight_zero cs (by
+        intro a ha
+        have ne : a ≠ v := fun e => fresh (e ▸ ha)
+        simp [ne])]
+      simp
+    · rw [ih tail ((List.mem_cons.mp mem).resolve_left (Ne.symm h))]
+      simp [h]
+
+theorem histogram_total (xs : List PrizeDisk) :
+    totalWeight (costHistogram xs) Prod.snd = orderFactorial (centerCount xs) := by
+  rw [costHistogram,weight_map]
+  change totalWeight (sparseCosts xs) (fun c => costMultiplicity xs c) = _
+  unfold costMultiplicity
+  rw [weight_exchange _ _ (fun c v => if c = v then 1 else 0)]
+  have mass : (groupingCosts xs).length = orderFactorial (centerCount xs) := by
+    unfold groupingCosts
+    rw [List.length_map,rowOrders_count _ _ rfl]
+    rfl
+  rw [← mass,← weight_one]
+  apply weight_congr
+  intro v hv
+  exact indicator_once _ (sparse_costs_nodup xs) v ((sparse_equivalent xs v).mpr hv)
+
+theorem histogram_example :
+    let a : PrizeDisk := (⟨(1,1),1,by decide⟩,1)
+    let b : PrizeDisk := (⟨(3,3),1,by decide⟩,1)
+    let c : PrizeDisk := (⟨(1,3),1,by decide⟩,1)
+    let xs := [a,a,b,b,c]
+    costMultiplicity xs 6 = 2 ∧ costMultiplicity xs 7 = 2 ∧ costMultiplicity xs 8 = 2 := by
+  decide
+
 end Packing
