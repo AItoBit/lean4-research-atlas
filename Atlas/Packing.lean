@@ -8783,4 +8783,113 @@ theorem extreme_multiplicity (xs : List PrizeDisk) :
       costMultiplicity xs (partitionCenters (slowInput xs)).2 :=
   histogram_symmetry xs _ _ (extrema_budget xs)
 
+theorem first_row_keeps (xs : List PrizeDisk) (x : PrizeDisk) :
+    ∃ r rs, (partitionCenters (xs ++ [x])).1 = r::rs ∧ x ∈ r := by
+  induction xs with
+  | nil => exact ⟨[x],[],rfl,by simp⟩
+  | cons a xs ih =>
+    obtain ⟨r,rs,e,h⟩ := ih
+    change ∃ t ts, (placeDisk a (partitionCenters (xs ++ [x])).1).1 = t::ts ∧ x ∈ t
+    rw [e]
+    cases r with
+    | nil => simp at h
+    | cons b bs =>
+      rw [placeDisk]
+      split
+      · exact ⟨_,_,rfl,List.mem_cons_of_mem _ h⟩
+      · exact ⟨_,_,rfl,h⟩
+
+theorem two_row_lengths (a b : List PrizeDisk) (ok : CenterGroups [a,b])
+    (full : FilledRows [a,b]) (xs : List PrizeDisk) (x : PrizeDisk)
+    (p : (xs ++ [x]).Perm (a ++ b)) (ha : x ∈ a) :
+    rowSizes (partitionCenters (xs ++ [x])).1 = [a.length,b.length] := by
+  obtain ⟨r,rs,e,h⟩ := first_row_keeps xs x
+  have good := partition_groups (xs ++ [x])
+  have filled := partition_filled (xs ++ [x])
+  have q : (partitionCenters (xs ++ [x])).1.flatten.Perm [a,b].flatten := by
+    simpa using (partition_perm _).trans p
+  rw [e] at good filled q ⊢
+  have sizes := (rows_invariant good filled ok full q).1
+  have first := q.filter (fun y => decide (diskKey x = diskKey y))
+  rw [(isolate_center good h).1,(isolate_center ok ha).1] at first
+  change (r.length::rowSizes rs).Perm [a.length,b.length] at sizes
+  rw [first.length_eq] at sizes
+  have tail := List.Perm.cons_inv sizes
+  have len := tail.length_eq
+  cases rs with
+  | nil => simp [rowSizes] at len
+  | cons t ts =>
+    simp [rowSizes] at len
+    subst ts
+    have ht : t.length ∈ [b.length] := tail.mem_iff.mp (by simp [rowSizes])
+    simp at ht
+    simp [rowSizes,first.length_eq,ht]
+
+def twoTests (m n : Nat) := m + 2*n - 2
+
+theorem two_row_tests (a b : List PrizeDisk) (ok : CenterGroups [a,b])
+    (full : FilledRows [a,b]) (xs : List PrizeDisk) (x : PrizeDisk)
+    (p : (xs ++ [x]).Perm (a ++ b)) (ha : x ∈ a) :
+    (partitionCenters (xs ++ [x])).2 = twoTests a.length b.length := by
+  have sizes := two_row_lengths a b ok full xs x p ha
+  have load := (same_size_load _ [a,b] sizes).2
+  rw [exact_group_cost] at load
+  have count := congrArg List.length sizes
+  simp only [rowSizes,List.length_map,List.length_cons,List.length_nil] at count
+  unfold centerCount at load
+  simp only [rowLoad,List.flatten_cons,List.flatten_nil,List.length_append,List.length_nil] at load
+  unfold twoTests
+  omega
+
+def firstTicket (a b : List PrizeDisk) (x : PrizeDisk) :=
+  if x ∈ a then twoTests a.length b.length else twoTests b.length a.length
+
+theorem ticket_correct (a b : List PrizeDisk) (ok : CenterGroups [a,b])
+    (full : FilledRows [a,b]) (xs : List PrizeDisk) (x : PrizeDisk)
+    (p : (xs ++ [x]).Perm (a ++ b)) :
+    (partitionCenters (xs ++ [x])).2 = firstTicket a b x := by
+  unfold firstTicket
+  split
+  · next ha => exact two_row_tests a b ok full xs x p ha
+  · next ha =>
+      have mem : x ∈ a ++ b := p.mem_iff.mp (by simp)
+      have hb := (List.mem_append.mp mem).resolve_left ha
+      have swap : [a,b].Perm [b,a] := List.Perm.swap _ _ _
+      exact two_row_tests b a (groups_move swap ok) (filled_move swap full) xs x
+        (p.trans List.perm_append_comm) hb
+
+def ticketMass (m n : Nat) := m * twoTests m n + n * twoTests n m
+
+theorem ticket_mass (a b : List PrizeDisk) (ok : CenterGroups [a,b]) :
+    totalWeight (a ++ b) (firstTicket a b) = ticketMass a.length b.length := by
+  have left : totalWeight a (firstTicket a b) = a.length * twoTests a.length b.length := by
+    rw [← constant_mass]
+    apply weight_congr
+    intro x hx
+    simp [firstTicket,hx]
+  have right : totalWeight b (firstTicket a b) = b.length * twoTests b.length a.length := by
+    rw [← constant_mass]
+    apply weight_congr
+    intro x hx
+    have absent : x ∉ a := fun h => ok.2.1 x h x (by simp [hx]) rfl
+    simp [firstTicket,absent]
+  rw [weight_append,left,right,ticketMass]
+
+theorem ticket_gap (n d : Nat) (pos : 0 < n) :
+    2 * ticketMass (n+d) n + d*d =
+      (n+d+n) * (twoTests (n+d) n + twoTests n (n+d)) := by
+  have e : twoTests n (n+d) = twoTests (n+d) n + d := by unfold twoTests; omega
+  unfold ticketMass
+  rw [e]
+  simp only [Nat.add_mul,Nat.mul_add,Nat.two_mul]
+  omega
+
+theorem ticket_strict (n d : Nat) (pos : 0 < n) (gap : 0 < d) :
+    2 * ticketMass (n+d) n <
+      (n+d+n) * (twoTests (n+d) n + twoTests n (n+d)) := by
+  rw [← ticket_gap n d pos]
+  exact Nat.lt_add_of_pos_right (Nat.mul_pos gap gap)
+
+theorem ticket_example : ticketMass 3 1 = 14 ∧ twoTests 3 1 + twoTests 1 3 = 8 := by decide
+
 end Packing

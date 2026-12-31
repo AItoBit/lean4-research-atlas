@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Reflection symmetry and exact mean over uniform center orders | What changes under a uniform shuffle of records? |
+| Geometry | Exact mean gap for two centers under uniform first-record sampling | What changes with three centers? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -901,9 +901,15 @@ Let B = (g+1)n − 2g for n records and g occupied centers. Reversal permutes th
 
 With three copies of A and one of B, the two discovery orders cost 3 and 5. Their mean is 4, although no order costs 4. A uniform shuffle of the records weights the orders differently. The scan starts at the rightmost record, which is A in three of the four possible placements of B. The resulting average is (3×3 + 1×5)/4 = 3.5. This last calculation is a worked example. The Lean mean theorem assumes uniform discovery orders.
 
+### Two occupied centers under a uniform shuffle
+
+For nonempty groups of sizes m and n, the scan first reads the rightmost record. If it belongs to the first group, the cost is m + 2n − 2 regardless of the remaining order. Otherwise the cost is n + 2m − 2. Theorem `ticket_correct` proves this for every permutation. With two centers, no further random choices affect the cost.
+
+In a uniform shuffle of labeled records, each possible rightmost record has the same number of completions, namely (m+n−1)!. Thus it suffices to weight the first cost by m and the second by n. The Lean proof starts from uniform first-record sampling. Theorem `ticket_mass` computes the numerator, and `ticket_gap` proves the difference from the uniform center-order mean after clearing denominators. The reduction is (m−n)² / (2(m+n)), strictly positive for unequal frequencies. The factorial argument connecting the sampling models is given here in prose.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,010 nonblank lines and 1,546 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,108 nonblank lines and 1,554 theorem declarations including private lemmas.
 
 ```sh
 lake build
