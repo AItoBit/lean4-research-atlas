@@ -4028,4 +4028,118 @@ theorem smallest_exact_grid (ps : List FractionCenter) :
     ∀ d, ExactScale ps d → (leastGrid (ps.map reduceCenter) : Int) ≤ d :=
   ⟨reduced_realizes (least_covers _),fun _ h => least_minimal (exact_iff_reduced.mp h)⟩
 
+def firstOverlap (p : FractionCenter) : List FractionCenter → Option FractionCenter
+  | [] => none
+  | q::qs =>
+    if (2*(p.den*q.den))^2 ≤ sqDist (dilate q.den p.num) (dilate p.den q.num)
+    then firstOverlap p qs else some q
+
+theorem overlap_none_iff (p : FractionCenter) (qs : List FractionCenter) :
+    firstOverlap p qs = none ↔ ∀ q ∈ qs, fractionSep p q := by
+  induction qs with
+  | nil => simp [firstOverlap]
+  | cons q qs ih =>
+    rw [firstOverlap,List.forall_mem_cons]
+    unfold fractionSep separated at *
+    split <;> simp_all
+
+theorem overlap_witness {p q : FractionCenter} {qs : List FractionCenter}
+    (hit : firstOverlap p qs = some q) : q ∈ qs ∧ ¬fractionSep p q := by
+  induction qs with
+  | nil => simp [firstOverlap] at hit
+  | cons a xs ih =>
+    rw [firstOverlap] at hit
+    split at hit
+    · exact ⟨List.mem_cons_of_mem _ (ih hit).1,(ih hit).2⟩
+    · rename_i h
+      obtain rfl := Option.some.inj hit
+      exact ⟨by simp,h⟩
+
+def localConflict : List FractionCenter → Option (List FractionCenter)
+  | [] => none
+  | p::ps =>
+    if inside (4*p.den) p.den p.num then
+      match firstOverlap p ps with
+      | some q => some [p,q]
+      | none => localConflict ps
+    else some [p]
+
+theorem valid_cons_fraction (p : FractionCenter) (ps : List FractionCenter) :
+    fractionValid (p::ps) ↔ inside (4*p.den) p.den p.num = true ∧
+      (∀ q ∈ ps, fractionSep p q) ∧ fractionValid ps := by
+  simp only [fractionValid,List.forall_mem_cons,List.pairwise_cons]
+  exact ⟨fun ⟨⟨a,b⟩,c,d⟩ => ⟨a,c,b,d⟩,fun ⟨a,c,b,d⟩ => ⟨⟨a,b⟩,c,d⟩⟩
+
+theorem local_clear (ps : List FractionCenter) :
+    localConflict ps = none ↔ fractionValid ps := by
+  induction ps with
+  | nil => simp [localConflict,fractionValid]
+  | cons p ps ih =>
+    rw [localConflict,valid_cons_fraction,← overlap_none_iff]
+    cases h : inside (4*p.den) p.den p.num <;>
+      cases e : firstOverlap p ps <;> simp [ih]
+
+def SmallConflict (xs ps : List FractionCenter) : Prop :=
+  xs.Sublist ps ∧ xs.length ≤ 2 ∧ ¬fractionValid xs
+
+theorem local_witness {ps xs : List FractionCenter} (hit : localConflict ps = some xs) :
+    SmallConflict xs ps := by
+  induction ps with
+  | nil => simp [localConflict] at hit
+  | cons p ps ih =>
+    rw [localConflict] at hit
+    split at hit
+    · cases e : firstOverlap p ps with
+      | none =>
+        rw [e] at hit
+        obtain ⟨sub,sz,bad⟩ := ih hit
+        exact ⟨.cons p sub,sz,bad⟩
+      | some q =>
+        rw [e] at hit
+        obtain rfl := Option.some.inj hit
+        obtain ⟨mem,bad⟩ := overlap_witness e
+        refine ⟨.cons₂ p (List.singleton_sublist.mpr mem),by simp,?_⟩
+        intro ok
+        exact bad ((valid_cons_fraction _ _).mp ok).2.1 q (by simp)
+    · rename_i out
+      obtain rfl := Option.some.inj hit
+      exact ⟨.cons₂ p (List.nil_sublist _),by simp,
+        fun ok => out ((valid_cons_fraction _ _).mp ok).1⟩
+
+theorem fraction_sublist {ps qs : List FractionCenter} (ok : fractionValid ps)
+    (sub : qs.Sublist ps) : fractionValid qs :=
+  ⟨fun p hp => ok.1 p (sub.subset hp),ok.2.sublist sub⟩
+
+theorem five_prefix_iff (ps : List FractionCenter) :
+    fractionValid (ps.take 5) ↔ fractionValid ps := by
+  refine ⟨fun h => ?_,fun h => fraction_sublist h (List.take_sublist _ _)⟩
+  have cap := fraction_upper h
+  rw [List.length_take] at cap
+  rwa [List.take_of_length_le (show ps.length ≤ 5 by omega)] at h
+
+def diagnose (ps : List FractionCenter) := localConflict (ps.take 5)
+
+theorem diagnose_iff (ps : List FractionCenter) :
+    diagnose ps = none ↔ checkFraction ps = true := by
+  rw [diagnose,local_clear,five_prefix_iff,fraction_check_iff]
+
+theorem diagnose_sound {ps xs : List FractionCenter} (hit : diagnose ps = some xs) :
+    SmallConflict xs ps := by
+  obtain ⟨sub,sz,bad⟩ := local_witness (ps := ps.take 5) hit
+  exact ⟨sub.trans (List.take_sublist _ _),sz,bad⟩
+
+theorem conflict_complete {ps : List FractionCenter} (bad : ¬fractionValid ps) :
+    ∃ xs, diagnose ps = some xs ∧ SmallConflict xs (ps.take 5) := by
+  cases h : diagnose ps with
+  | none => exact False.elim (bad ((fraction_check_iff _).mp ((diagnose_iff _).mp h)))
+  | some xs => exact ⟨xs,rfl,local_witness h⟩
+
+theorem prefix_sharp :
+    ∃ ps : List FractionCenter, fractionValid (ps.take 4) ∧ ¬fractionValid ps := by
+  let ps := mixedCorners ++ [⟨(1,1),1,by decide⟩]
+  refine ⟨ps, mixed_optimal.1,fun ok => ?_⟩
+  have h := fraction_upper ok
+  have len : ps.length = 5 := rfl
+  omega
+
 end Packing
