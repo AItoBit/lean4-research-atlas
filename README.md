@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Minimal denominator and integrality of the exact mean | Which frequency families have integral means? |
+| Geometry | Exact denominator after uniform replication | Which unequal replication patterns preserve integrality? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -957,9 +957,15 @@ Use `exactMean ns` to cancel the greatest common divisor of the accumulated nume
 
 Theorem `mean_representation` characterizes all natural-number solutions to the cross-multiplied mean equation. If the returned pair is (p, q), the solutions are exactly (kp, kq). A positive denominator forces k to be positive. Theorem `mean_minimal` gives the least possible denominator, and `mean_integral` proves that this denominator is one exactly when the shuffle count divides the total comparison cost.
 
+### Replicating every record
+
+Multiply all positive frequencies by the same positive integer k. Each pair contribution scales by k, while the number g of occupied centers stays fixed. If the original mean is M, the new mean is k(M+g)−g. For frequencies 2, 1, 1 the mean is 14/3. Doubling gives 37/3, and tripling gives 20.
+
+Theorem `replicate_denominator` characterizes every multiple of the new denominator. For an original reduced denominator q, the new denominator divides t exactly when q divides tk. Theorem `replication_formula` gives the new denominator explicitly as q/gcd(k,q). Taking t = 1 gives `replicate_integral`. The theorem `least_integral_multiplier` shows that q itself is the smallest positive replication factor giving an integer mean. The result includes the empty profile.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,949 nonblank lines and 1,630 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 16,064 nonblank lines and 1,643 theorem declarations including private lemmas.
 
 ```sh
 lake build
