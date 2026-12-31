@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Canonical runs preserve optimal selection counts | Which reorderings preserve the count? |
+| Geometry | Associative merging preserves optimal counts across ordered partitions | Which reorderings preserve the count? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -805,9 +805,15 @@ In Packing, `block_winners_exact` proves that this count agrees with the length 
 
 For example, (A, 2), (B, 0), (A, 3) reduces to (A, 5). A different reward at the same center makes a different record. The procedure preserves order and never builds the expanded input. The theorem `compact_canonical` proves that comparing the compact lists decides equality of the two expanded sequences. Applying the procedure twice has the same effect as applying it once, and the block count cannot increase. The theorem `compact_winners` transfers this equality to the optimal selection count for every natural bonus.
 
+### Independent chunks and global winners
+
+Suppose one chunk ends with two copies of A and the next begins with three more. Joining the summaries yields five copies in a single run. In Lean, `stitch` folds the left summary into the right without expanding any repetitions. The operation has an empty identity and admits cancellation on either side. Its output has at most as many blocks as the two inputs together.
+
+Theorem `tree_winners` allows chunks to be summarized independently and joined in any binary grouping that preserves their order. Count winners on the merged summary. For two chunks each holding one copy of the same positive-reward disk, each chunk has one local winner, yet the combined input has two optimal singletons. Multiplying the local counts would give the wrong answer.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,412 nonblank lines and 1,378 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,512 nonblank lines and 1,395 theorem declarations including private lemmas.
 
 ```sh
 lake build

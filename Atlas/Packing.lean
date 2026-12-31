@@ -6965,4 +6965,130 @@ theorem compact_winners (bs : List DiskBlock) (d : Nat) :
     blockWinners (compactRuns bs) d = blockWinners bs d := by
   rw [block_winners_exact,compact_expand,block_winners_exact]
 
+abbrev Runs := List DiskBlock
+
+def feedRuns (xs acc : Runs) : Runs :=
+  xs.foldr (fun b tail => pushRun b.1 b.2 tail) acc
+
+theorem feed_compact (xs ys : Runs) :
+    feedRuns xs (compactRuns ys) = compactRuns (xs ++ ys) := by
+  induction xs with
+  | nil => rfl
+  | cons b xs ih =>
+    obtain ⟨x,n⟩ := b
+    change pushRun x n (feedRuns xs (compactRuns ys)) = _
+    rw [ih,List.cons_append,compactRuns]
+
+theorem expand_append (xs ys : Runs) :
+    expandBlocks (xs ++ ys) = expandBlocks xs ++ expandBlocks ys := by
+  simp [expandBlocks]
+
+theorem replace_segments (xs ys : Runs) :
+    compactRuns (compactRuns xs ++ compactRuns ys) = compactRuns (xs ++ ys) := by
+  apply (compact_canonical _ _).mpr
+  rw [expand_append,expand_append,compact_expand,compact_expand]
+
+structure Segment where
+  blocks : Runs
+  normal : compactRuns blocks = blocks
+
+def segment (xs : Runs) : Segment :=
+  ⟨compactRuns xs, compact_idempotent xs⟩
+
+theorem segment_ext {a b : Segment} (h : a.blocks = b.blocks) : a = b := by
+  cases a
+  cases b
+  simp_all
+
+theorem feed_normal (a b : Segment) :
+    feedRuns a.blocks b.blocks = compactRuns (a.blocks ++ b.blocks) := by
+  exact (congrArg (feedRuns a.blocks) b.normal.symm).trans (feed_compact _ _)
+
+def stitch (a b : Segment) : Segment :=
+  ⟨feedRuns a.blocks b.blocks, by rw [feed_normal,compact_idempotent]⟩
+
+theorem stitch_segments (xs ys : Runs) :
+    stitch (segment xs) (segment ys) = segment (xs ++ ys) := by
+  apply segment_ext
+  change feedRuns (segment xs).blocks (segment ys).blocks = _
+  rw [feed_normal]
+  exact replace_segments xs ys
+
+def decodeSegment (a : Segment) := expandBlocks a.blocks
+
+theorem decode_segment (xs : Runs) :
+    decodeSegment (segment xs) = expandBlocks xs := compact_expand xs
+
+theorem decode_injective {a b : Segment} (h : decodeSegment a = decodeSegment b) :
+    a = b := by
+  apply segment_ext
+  exact a.normal.symm.trans (((compact_canonical _ _).mpr h).trans b.normal)
+
+theorem decode_stitch (a b : Segment) :
+    decodeSegment (stitch a b) = decodeSegment a ++ decodeSegment b := by
+  change expandBlocks (feedRuns a.blocks b.blocks) = _
+  rw [feed_normal,compact_expand,expand_append]
+  rfl
+
+theorem stitch_assoc (a b c : Segment) :
+    stitch (stitch a b) c = stitch a (stitch b c) := by
+  apply decode_injective
+  simp only [decode_stitch,List.append_assoc]
+
+theorem stitch_empty (a : Segment) :
+    stitch (segment []) a = a ∧ stitch a (segment []) = a := by
+  constructor <;> apply decode_injective <;> simp [decode_stitch,decode_segment,expandBlocks]
+
+theorem stitch_cancel_left (a b c : Segment) (h : stitch a b = stitch a c) :
+    b = c := by
+  apply decode_injective
+  have e := congrArg decodeSegment h
+  rw [decode_stitch,decode_stitch] at e
+  exact List.append_cancel_left e
+
+theorem stitch_cancel_right (a b c : Segment) (h : stitch a c = stitch b c) :
+    a = b := by
+  apply decode_injective
+  have e := congrArg decodeSegment h
+  rw [decode_stitch,decode_stitch] at e
+  exact List.append_cancel_right e
+
+theorem stitch_size (a b : Segment) :
+    (stitch a b).blocks.length ≤ a.blocks.length + b.blocks.length := by
+  change (feedRuns a.blocks b.blocks).length ≤ _
+  rw [feed_normal,← List.length_append]
+  exact compact_length _
+
+inductive RunTree where
+  | chunk (xs : Runs)
+  | fork (left right : RunTree)
+
+def RunTree.input : RunTree → Runs
+  | .chunk xs => xs
+  | .fork l r => l.input ++ r.input
+
+def RunTree.reduce : RunTree → Segment
+  | .chunk xs => segment xs
+  | .fork l r => stitch l.reduce r.reduce
+
+theorem RunTree.correct (t : RunTree) : t.reduce = segment t.input := by
+  induction t with
+  | chunk => rfl
+  | fork l r hl hr => rw [reduce,hl,hr,stitch_segments,input]
+
+theorem tree_equivalent (s t : RunTree) :
+    s.reduce = t.reduce ↔ expandBlocks s.input = expandBlocks t.input := by
+  constructor
+  · intro h
+    have e := congrArg decodeSegment h
+    rwa [s.correct,t.correct,decode_segment,decode_segment] at e
+  · intro h
+    apply decode_injective
+    rw [s.correct,t.correct,decode_segment,decode_segment,h]
+
+theorem tree_winners (t : RunTree) (d : Nat) :
+    blockWinners t.reduce.blocks d = blockWinners t.input d := by
+  rw [t.correct]
+  exact compact_winners _ _
+
 end Packing
