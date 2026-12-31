@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Four disks are uniquely optimal at every positive integer scale in a square of side 4r | How stable is this arrangement under a small increase in side length? |
+| Geometry | Exact checker and four-corner rigidity for rational centers | Can the grid use the least common multiple instead of the product? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -645,13 +645,19 @@ The proof pairs assignments at the first vertex. Their deviations are A+B and A�
 
 ### Four disks at arbitrary integer scale
 
-For positive integer radius r and integer centers, `scaled_upper` bounds the count by four whenever the side is at most 4r. At equality of side length, `scaled_optimum` constructs four disks and `scaled_unique` forces every optimal list to be a permutation of the scaled corners. The proof works in integer coordinates. Rational configurations can be interpreted by clearing denominators, although the conversion itself is not formalized.
+For positive integer radius r and integer centers, `scaled_upper` bounds the count by four whenever the side is at most 4r. At equality of side length, `scaled_optimum` constructs four disks and `scaled_unique` forces every optimal list to be a permutation of the scaled corners. The proof works in integer coordinates. The rational extension below formalizes denominator clearing.
 
 For two neighboring centers in one row, let d be their horizontal separation and y their vertical difference. Then 4r² ≤ d² + y² ≤ 2rd + r|y|. Thus twice the horizontal deficit is at most |y|. Summing over both rows and both columns bounds twice the total inward displacement by the displacement itself.
 
+### Rational centers in a square of side four
+
+Measure lengths in disk radii. A center with numerator pair (a,b) and positive denominator d represents (a/d,b/d). For denominators d and e, the exact separation test compares the squared distance between the cross-multiplied numerators with (2de)². The theorem `fraction_check_iff` proves equivalence to running the integer checker on a common grid. The product of all denominators is sufficient but can grow quickly.
+
+The bound `fraction_upper` is attained by `mixed_optimal` with denominators 2, 3, 5 and 7. At capacity, `fraction_rigidity` recovers the four corners up to permutation and proves that multiplying each recovered point by its original denominator returns its numerator. This rules out rounding artifacts. The rejection test uses (1,1) and (8/3,1), whose separation is only 5/3.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,512 nonblank lines and 1,088 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,634 nonblank lines and 1,102 theorem declarations including private lemmas.
 
 ```sh
 lake build

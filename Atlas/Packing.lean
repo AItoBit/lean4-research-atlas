@@ -3654,4 +3654,148 @@ theorem scaled_unique {r : Int} {ps : List Point} (ok : check (4*r) r ps = true)
   simp [Prod.ext_iff]
   all_goals omega
 
+-- Coordinates are measured in units of the disk radius.
+structure FractionCenter where
+  num : Point
+  den : Int
+  positive : 0 < den
+
+def commonScale : List FractionCenter → Int
+  | [] => 1
+  | p::ps => p.den * commonScale ps
+
+theorem common_positive (ps : List FractionCenter) : 0 < commonScale ps := by
+  induction ps with
+  | nil => decide
+  | cons p ps ih => exact Int.mul_pos p.positive ih
+
+theorem common_factor {p : FractionCenter} {ps : List FractionCenter} (hp : p ∈ ps) :
+    ∃ k : Int, 0 < k ∧ commonScale ps = p.den*k := by
+  induction ps with
+  | nil => simp at hp
+  | cons q qs ih =>
+    rcases List.mem_cons.mp hp with rfl | mem
+    · exact ⟨_,common_positive qs,rfl⟩
+    obtain ⟨k,hk,eq⟩ := ih mem
+    refine ⟨q.den*k,Int.mul_pos q.positive hk,?_⟩
+    rw [commonScale,eq,← Int.mul_assoc,Int.mul_comm q.den p.den,Int.mul_assoc]
+
+def onGrid (d : Int) (p : FractionCenter) : Point := dilate (d / p.den) p.num
+
+theorem dilate_comp (a b : Int) (p : Point) :
+    dilate a (dilate b p) = dilate (a*b) p := by
+  simp [dilate,Int.mul_assoc]
+
+theorem grid_exact {p : FractionCenter} {ps : List FractionCenter} (hp : p ∈ ps) :
+    dilate p.den (onGrid (commonScale ps) p) = dilate (commonScale ps) p.num := by
+  obtain ⟨k,_,eq⟩ := common_factor hp
+  rw [onGrid,eq,Int.mul_ediv_cancel_left k (Int.ne_of_gt p.positive),dilate_comp]
+
+theorem dilate_sep_iff {k : Int} (hk : 0 < k) (r : Int) (p q : Point) :
+    separated (k*r) (dilate k p) (dilate k q) ↔ separated r p q := by
+  unfold separated
+  rw [distance_dilate,← Int.mul_assoc,Int.mul_comm 2 k,Int.mul_assoc,product_square]
+  have pos : 0 < k^2 := by simpa [Int.pow_succ] using Int.mul_pos hk hk
+  exact ⟨fun h => Int.le_of_mul_le_mul_left h pos,
+    fun h => Int.mul_le_mul_of_nonneg_left h (Int.le_of_lt pos)⟩
+
+def fractionSep (p q : FractionCenter) : Prop :=
+  separated (p.den*q.den) (dilate q.den p.num) (dilate p.den q.num)
+
+def fractionValid (ps : List FractionCenter) : Prop :=
+  (∀ p ∈ ps, inside (4*p.den) p.den p.num = true) ∧ ps.Pairwise fractionSep
+
+theorem grid_pair {ps : List FractionCenter} {p q : FractionCenter}
+    (hp : p ∈ ps) (hq : q ∈ ps) :
+    separated (commonScale ps) (onGrid (commonScale ps) p) (onGrid (commonScale ps) q)
+      ↔ fractionSep p q := by
+  unfold fractionSep
+  rw [← dilate_sep_iff (Int.mul_pos p.positive q.positive),
+      ← dilate_sep_iff (common_positive ps) (p.den*q.den)]
+  have comm (a b : Int) (x : Point) : dilate a (dilate b x) = dilate b (dilate a x) := by
+    rw [dilate_comp,dilate_comp,Int.mul_comm]
+  rw [Int.mul_comm (p.den*q.den) (commonScale ps),← dilate_comp p.den q.den,
+    comm p.den q.den,grid_exact hp,comm q.den (commonScale ps),
+    ← dilate_comp p.den q.den,grid_exact hq,comm p.den (commonScale ps)]
+
+theorem grid_inside {ps : List FractionCenter} {p : FractionCenter} (hp : p ∈ ps) :
+    inside (4*commonScale ps) (commonScale ps) (onGrid (commonScale ps) p) = true ↔
+      inside (4*p.den) p.den p.num = true := by
+  obtain ⟨k,hk,eq⟩ := common_factor hp
+  rw [onGrid,eq,Int.mul_ediv_cancel_left k (Int.ne_of_gt p.positive),Int.mul_comm p.den k,
+    ← Int.mul_assoc 4 k,Int.mul_comm 4 k,Int.mul_assoc]
+  have mono (a b : Int) : k*a ≤ k*b ↔ a ≤ b :=
+    ⟨fun h => Int.le_of_mul_le_mul_left h hk,
+      fun h => Int.mul_le_mul_of_nonneg_left h (Int.le_of_lt hk)⟩
+  simp only [inside,dilate,decide_eq_true_eq,← Int.mul_add,mono]
+
+theorem pairwise_local_iff {α : Type} {R S : α → α → Prop} {xs : List α}
+    (eq : ∀ a ∈ xs, ∀ b ∈ xs, R a b ↔ S a b) :
+    xs.Pairwise R ↔ xs.Pairwise S := by
+  induction xs with
+  | nil => simp
+  | cons a xs ih =>
+    rw [List.pairwise_cons,List.pairwise_cons,ih (fun x hx y hy =>
+      eq x (by simp [hx]) y (by simp [hy]))]
+    have rel := fun b (hb : b ∈ xs) => eq a (by simp) b (by simp [hb])
+    exact and_congr (forall_congr' (fun b => forall_congr' (fun hb => rel b hb))) Iff.rfl
+
+def checkFraction (ps : List FractionCenter) : Bool :=
+  check (4*commonScale ps) (commonScale ps) (ps.map (onGrid (commonScale ps)))
+
+theorem fraction_check_iff (ps : List FractionCenter) :
+    checkFraction ps = true ↔ fractionValid ps := by
+  rw [checkFraction,check_iff,valid,List.pairwise_map,
+    pairwise_local_iff (S := fractionSep) (fun _ hp _ hq => grid_pair hp hq)]
+  constructor
+  · intro h
+    exact ⟨fun p hp => (grid_inside hp).mp (h.2.1 _ (List.mem_map_of_mem hp)),h.2.2⟩
+  · intro h
+    refine ⟨common_positive ps,?_,h.2⟩
+    intro x hx
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hx
+    exact (grid_inside hp).mpr (h.1 p hp)
+
+theorem fraction_upper {ps : List FractionCenter} (ok : fractionValid ps) :
+    ps.length ≤ 4 := by
+  have b := scaled_upper (Int.le_refl _) ((fraction_check_iff ps).mpr ok)
+  simpa using b
+
+def quotientPoint (d : Int) (p : Point) : Point := (p.1 / d,p.2 / d)
+
+theorem quotient_dilate {d : Int} (hd : 0 < d) (p : Point) :
+    quotientPoint d (dilate d p) = p := by
+  simp [quotientPoint,dilate,Int.mul_ediv_cancel_left _ (Int.ne_of_gt hd)]
+
+theorem fraction_rigidity {ps : List FractionCenter} (ok : fractionValid ps)
+    (len : ps.length = 4) :
+    ∃ decode : FractionCenter → Point, (ps.map decode).Perm corners ∧
+      ∀ p ∈ ps, p.num = dilate p.den (decode p) := by
+  let d := commonScale ps
+  have hd : 0 < d := common_positive ps
+  have perm : (ps.map (onGrid d)).Perm (corners.map (dilate d)) :=
+    scaled_unique ((fraction_check_iff ps).mpr ok) (by simp [len])
+  refine ⟨quotientPoint d ∘ onGrid d,?_,?_⟩
+  · have eq : quotientPoint d ∘ dilate d = id := funext (quotient_dilate hd)
+    simpa only [List.map_map,eq,List.map_id] using perm.map (quotientPoint d)
+  · intro p hp
+    obtain ⟨c,_,hc⟩ := List.mem_map.mp (perm.mem_iff.mp (List.mem_map_of_mem hp))
+    rw [Function.comp_apply,← hc,quotient_dilate hd]
+    have exactGrid : dilate p.den (onGrid d p) = dilate d p.num := grid_exact hp
+    rw [← hc,dilate_comp,Int.mul_comm p.den d,← dilate_comp] at exactGrid
+    replace exactGrid := congrArg (quotientPoint d) exactGrid
+    rw [quotient_dilate hd,quotient_dilate hd] at exactGrid
+    exact exactGrid.symm
+
+def mixedCorners : List FractionCenter :=
+  [⟨(2,2),2,by decide⟩,⟨(9,3),3,by decide⟩,
+   ⟨(5,15),5,by decide⟩,⟨(21,21),7,by decide⟩]
+
+theorem mixed_optimal : fractionValid mixedCorners ∧ mixedCorners.length = 4 := by
+  rw [← fraction_check_iff]
+  decide
+
+theorem interior_rejected :
+    checkFraction [⟨(2,2),2,by decide⟩,⟨(8,3),3,by decide⟩] = false := by decide
+
 end Packing
