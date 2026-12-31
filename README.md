@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Weighted probe counts separate root tests from composite candidates | Can the algorithm skip composite indices entirely? |
+| Primes | A shared prime schedule preserves batch results | Can sieving replace separate primality tests in the schedule? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -105,9 +105,15 @@ For an input above one, let r be the final base, s the number of successful extr
 
 For inputs above one, let T be terminalIndex and s be the length of the extraction chain. The theorem weight_identity counts each failed index from 2 through T-1 once and adds a contribution per successful extraction. Choosing weight one on primes and zero elsewhere gives root_test_count: exactly s plus the number of primes strictly below T. The remaining probes only check primality. For 4098, five of eleven candidates require root tests. For 4096 all four do. These counts describe the search logic, not the cost of arithmetic inside a root test.
 
+### Sharing prime indices across a batch
+
+The constructor primeSchedule filters the candidate range once. The scheduled scan then visits only prime indices, retrying an index after success. Theorem scheduled_agrees requires enough candidates and a separate recursion budget. A short list can be incorrect even with plenty of recursion budget. The theorem insufficient_plan shows that batch 1 [4] misses the square decomposition.
+
+The function autoBatch obtains the input maximum using Discovery.best and shares its schedule across the batch. The theorem autoBatch_correct proves agreement with mapping decompose over any finite list, including empty inputs, duplicates, zero and one. The append law allows a batch to be split without changing its ordered results. No runtime speedup is assumed.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,074 nonblank lines and 301 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,215 nonblank lines and 312 theorem declarations including private lemmas.
 
 ```sh
 lake build

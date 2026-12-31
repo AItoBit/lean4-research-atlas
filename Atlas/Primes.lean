@@ -2009,5 +2009,163 @@ theorem primitive_tests (hn : 1 < n) (primitive : maximalOrder n = 1) :
       Nat.add_zero,Nat.zero_add] at h
   exact h
 
+def primeSchedule (start len : Nat) : List Nat :=
+  (List.range' start len).filter fastPrime
+
+theorem schedule_succ (d len : Nat) :
+    primeSchedule d (len+1) =
+      if fastPrime d then d :: primeSchedule (d+1) len else primeSchedule (d+1) len := by
+  simp only [primeSchedule,List.range'_succ,List.filter_cons,Nat.add_comm d 1]
+
+theorem schedule_primes (d len : Nat) : AllPrime (primeSchedule d len) := by
+  intro p hp
+  exact (fast_correct p).symm.trans (List.mem_filter.mp hp).2
+
+theorem schedule_lower {d len p : Nat} (mem : p ∈ primeSchedule d len) : d ≤ p := by
+  induction len generalizing d with
+  | zero => simp [primeSchedule] at mem
+  | succ j ih =>
+    rw [schedule_succ] at mem
+    split at mem
+    · rcases List.mem_cons.mp mem with eq | tail
+      · omega
+      · have := ih tail
+        omega
+    · have := ih mem
+      omega
+
+def scheduled : Nat → Nat → List Nat → Nat × List Nat
+  | 0, x, _ => (x,[])
+  | _+1, x, [] => (x,[])
+  | fuel+1, x, p :: ps =>
+    if 1 < x ∧ p ≤ x.log2 then
+      match shortExact x p with
+      | none => scheduled fuel x ps
+      | some r =>
+        let tail := scheduled fuel r (p :: ps)
+        (tail.1,p :: tail.2)
+    else (x,[])
+
+theorem scheduled_stop (fuel n d len : Nat) (stop : ¬ (1 < n ∧ d ≤ n.log2)) :
+    scheduled fuel n (primeSchedule d len) = (n,[]) := by
+  cases fuel with
+  | zero => rfl
+  | succ f =>
+    cases h : primeSchedule d len with
+    | nil => rfl
+    | cons p ps =>
+      have le := schedule_lower (show p ∈ primeSchedule d len by rw [h]; simp)
+      rw [scheduled,if_neg (by omega)]
+
+theorem scheduled_agrees (n d len fuel : Nat)
+    (wide : n.log2+1-d ≤ len) (enough : n.log2+1-d ≤ fuel) :
+    scheduled fuel n (primeSchedule d len) = forward n d := by
+  rw [forward]
+  by_cases room : 1 < n ∧ d ≤ n.log2
+  · rw [dif_pos room]
+    cases len with
+    | zero => omega
+    | succ m =>
+      rw [schedule_succ]
+      cases hp : fastPrime d with
+      | false =>
+        have miss : probe n d = false := by simp [probe,hp]
+        rw [dif_neg (by simp [miss]),if_neg (by decide : ¬ false = true)]
+        exact scheduled_agrees n (d+1) m fuel (by omega) (by omega)
+      | true =>
+        cases fuel with
+        | zero => omega
+        | succ f =>
+          rw [if_pos rfl,scheduled,if_pos room]
+          cases h : shortExact n d with
+          | none =>
+            have miss : probe n d = false := by simp [probe,h]
+            rw [dif_neg (by simp [miss])]
+            exact scheduled_agrees n (d+1) m f (by omega) (by omega)
+          | some r =>
+            have pass : probe n d = true := by simp [probe,hp,h]
+            have drop := log_drop room.1 pass
+            have eq : shortRoot n d = r := by
+              unfold shortExact at h
+              dsimp only at h
+              split at h
+              · exact Option.some.inj h
+              · contradiction
+            rw [dif_pos pass]
+            have ih := scheduled_agrees (shortRoot n d) d (m+1) f (by omega) (by omega)
+            rw [schedule_succ,hp,if_pos rfl,eq] at ih
+            simp only [eq,ih]
+  · rw [dif_neg room]
+    exact scheduled_stop fuel n d len room
+termination_by len + fuel
+decreasing_by all_goals omega
+
+def planSize (upper : Nat) : Nat := upper.log2 - 1
+
+def applyPlan (ps : List Nat) (x : Nat) : Option (Nat × Nat) :=
+  if 1 < x then
+    let chain := scheduled (planSize x) x ps
+    some (chain.1,product chain.2)
+  else none
+
+theorem plan_mono {x upper : Nat} (le : x ≤ upper) : planSize x ≤ planSize upper := by
+  unfold planSize
+  by_cases zero : x = 0
+  · have := Nat.log2_le_self x
+    omega
+  · have bound := Nat.le_trans (Nat.log2_self_le zero) le
+    have := (Nat.le_log2 (by omega : upper ≠ 0)).mpr bound
+    omega
+
+theorem applyPlan_correct {x upper : Nat} (le : x ≤ upper) :
+    applyPlan (primeSchedule 2 (planSize upper)) x = decompose x := by
+  have bound := plan_mono le
+  have agree := scheduled_agrees x 2 (planSize upper) (planSize x)
+    (by unfold planSize at *; omega) (by unfold planSize; omega)
+  rw [← forward_correct]
+  unfold applyPlan forwardDecompose
+  rw [agree]
+
+def batch (upper : Nat) (xs : List Nat) : List (Option (Nat × Nat)) :=
+  let plan := primeSchedule 2 (planSize upper)
+  xs.map (applyPlan plan)
+
+theorem batch_correct (upper : Nat) (xs : List Nat) (bound : ∀ x ∈ xs, x ≤ upper) :
+    batch upper xs = xs.map decompose := by
+  unfold batch
+  apply List.map_congr_left
+  intro x mem
+  exact applyPlan_correct (bound x mem)
+
+def autoBatch (xs : List Nat) := batch (Discovery.best xs) xs
+
+theorem autoBatch_correct (xs : List Nat) : autoBatch xs = xs.map decompose :=
+  batch_correct _ xs (fun _ h => Discovery.dominates h)
+
+theorem autoBatch_append (xs ys : List Nat) :
+    autoBatch (xs ++ ys) = autoBatch xs ++ autoBatch ys := by
+  rw [autoBatch_correct,autoBatch_correct,autoBatch_correct,List.map_append]
+
+theorem insufficient_plan : batch 1 [4] ≠ autoBatch [4] := by
+  have two : maximalOrder 2 = 1 := by
+    have low := maximalOrder_pos (by decide : 1 < 2)
+    have high := maximalOrder_bound (by decide : 1 < 2)
+    have lt := (Nat.log2_lt (by decide : 2 ≠ 0)).mpr (by decide : 2 < 2^2)
+    omega
+  have order : maximalOrder 4 = 2 := by
+    have h := maximalOrder_pow (by decide : 1 < 2) (by decide : 0 < 2)
+    rw [two] at h
+    exact h
+  have full : decompose 4 = some (2,2) :=
+    (decomposition_spec (by decide : 1 < 4)).mpr ⟨order.symm,by decide⟩
+  have short : planSize 1 = 0 := by
+    unfold planSize
+    have := Nat.log2_le_self 1
+    omega
+  have empty : primeSchedule 2 (planSize 1) = [] := by rw [short]; rfl
+  have stop : scheduled (planSize 4) 4 [] = (4,[]) := by cases planSize 4 <;> rfl
+  rw [autoBatch_correct,List.map_cons,full]
+  simp [batch,empty,applyPlan,stop,product]
+
 end PerfectPowers
 end Primes
