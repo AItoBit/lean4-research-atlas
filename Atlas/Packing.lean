@@ -9425,7 +9425,7 @@ theorem union_frequency (xs : List PrizeDisk) (a b : PrizeDisk) (ne : diskKey a 
   intro x _
   by_cases h : diskKey x = diskKey a
   · simp [centerRace,centerHit,h,ne]
-  · by_cases k : diskKey x = diskKey b <;> simp [centerRace,centerHit,h,k]
+  · by_cases k : diskKey x = diskKey b <;> simp [centerRace,centerHit,h,k,Ne.symm ne]
 
 def jointCharge (f m n : Nat) :=
   n * (f * m / (m+n)) + m * (f * n / (n+m))
