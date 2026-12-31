@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Exact early stopping and logarithmic-block comparison bounds | Can repeated prime-order extraction recover the maximal order? |
+| Primes | Every prime extraction order gives the same primitive base | Can failed root tests be reused after extraction? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -83,9 +83,15 @@ For n above one let L = floor(log2 n) and let m be its maximal power order. The 
 
 Theorem total_comparisons bounds this sum by L times (floor(log2 L)+5) using doubling blocks. This excludes the cost of arithmetic, branching and evaluating the cost counters. For 4096 the search succeeds on the first attempt with three comparisons. For 4097 it needs 12 attempts and 59 comparisons. The full search on 3^100 costs 177 comparisons, including 59 final equality tests.
 
+### Repeated prime roots
+
+The executable primeDecompose agrees with decompose for every natural input. For n above one, all_paths characterizes all completed prime-root extractions. The terminal base is unique and the sequence of indices can be any permutation of the prime factors of the maximal order. For example, 6^60 admits the orders [2, 2, 3, 5] and [5, 3, 2, 2]. Both end at 6.
+
+The number of successful extractions is at most floor(log2(floor(log2 n))). This counts successful steps only. The algorithm also tries candidate indices that do not yield exact roots. The input 4097, for example, has an empty successful chain.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,519 nonblank lines and 258 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,663 nonblank lines and 272 theorem declarations including private lemmas.
 
 ```sh
 lake build

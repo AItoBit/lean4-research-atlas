@@ -1395,5 +1395,167 @@ theorem primitive_cost (hn : 1 < n) (primitive : maximalOrder n = 1) :
   obtain ⟨cost,num⟩ := total_accounting hn
   simp [cost,num,primitive,prefixCost]
 
+def primeStep (n : Nat) : Option Nat :=
+  (List.range (n.log2+1)).find? (fun p => fastPrime p && (shortExact n p).isSome)
+
+theorem step_some {p : Nat} (h : primeStep n = some p) :
+    prime p = true ∧ (shortRoot n p)^p = n := by
+  have pass := List.find?_some h
+  rw [Bool.and_eq_true,fast_correct] at pass
+  refine ⟨pass.1,?_⟩
+  have hit := pass.2
+  unfold shortExact at hit
+  dsimp only at hit
+  split at hit
+  · assumption
+  · contradiction
+
+theorem step_none (hn : 1 < n) :
+    primeStep n = none ↔ maximalOrder n = 1 := by
+  rw [← primitiveCheck_correct hn,primeStep,List.find?_eq_none,
+    primitiveCheck,List.all_eq_true]
+  apply forall_congr'
+  intro p
+  apply forall_congr'
+  intro _
+  by_cases hp : fastPrime p = true
+  · have lo := ((prime_iff p).mp ((fast_correct p).symm.trans hp)).1
+    rw [shortExact_correct n (by omega : 0 < p),hp]
+    cases exactRoot n p <;> simp
+  · simp [hp]
+
+theorem step_decreases {p : Nat} (hn : 1 < n) (h : primeStep n = some p) :
+    1 < shortRoot n p ∧ shortRoot n p < n := by
+  obtain ⟨hp,eq⟩ := step_some h
+  have lo := ((prime_iff p).mp hp).1
+  have base := base_gt_one hn eq
+  have lt := Nat.pow_lt_pow_of_lt base (by omega : 1 < p)
+  rw [Nat.pow_one,eq] at lt
+  exact ⟨base,lt⟩
+
+def extractChain (n : Nat) : Nat × List Nat :=
+  if _hn : 1 < n then
+    match _h : primeStep n with
+    | none => (n,[])
+    | some p =>
+      let tail := extractChain (shortRoot n p)
+      (tail.1,p :: tail.2)
+  else (n,[])
+termination_by n
+decreasing_by exact (step_decreases _hn _h).2
+
+inductive Extraction : Nat → Nat → List Nat → Prop where
+  | finish {r} (large : 1 < r) (done : maximalOrder r = 1) : Extraction r r []
+  | take {x r p ps} (hp : prime p = true) (tail : Extraction x r ps) :
+      Extraction (x^p) r (p :: ps)
+
+theorem chain_valid (n : Nat) (hn : 1 < n) :
+    Extraction n (extractChain n).1 (extractChain n).2 := by
+  rw [extractChain,dif_pos hn]
+  cases h : primeStep n with
+  | none => exact Extraction.finish hn ((step_none hn).mp h)
+  | some p =>
+    obtain ⟨hp,eq⟩ := step_some h
+    have tail := chain_valid (shortRoot n p) (step_decreases hn h).1
+    have full := Extraction.take hp tail
+    rw [eq] at full
+    exact full
+termination_by n
+decreasing_by exact (step_decreases hn h).2
+
+theorem extraction_spec {r : Nat} {ps : List Nat} (e : Extraction n r ps) :
+    1 < n ∧ 1 < r ∧ maximalOrder r = 1 ∧ AllPrime ps ∧
+    product ps = maximalOrder n ∧ r^(product ps) = n := by
+  induction e with
+  | finish large done => simp [large,done,AllPrime,product]
+  | @take x r p ps hp tail ih =>
+    obtain ⟨hx,hr,done,pr,ord,pow⟩ := ih
+    have lo := ((prime_iff p).mp hp).1
+    have lt := Nat.pow_lt_pow_of_lt hx (by omega : 1 < p)
+    rw [Nat.pow_one] at lt
+    refine ⟨by omega,hr,done,?_,?_,?_⟩
+    · intro q hq
+      rcases List.mem_cons.mp hq with rfl | mem
+      · exact hp
+      · exact pr q mem
+    · rw [product,ord,maximalOrder_pow hx (by omega)]
+    · rw [product,Nat.mul_comm,Nat.pow_mul,pow]
+
+theorem extraction_canonical {r : Nat} {ps : List Nat} (e : Extraction n r ps) :
+    decompose n = some (r,product ps) ∧ ps.Perm (factors (maximalOrder n)) := by
+  obtain ⟨hn,_,_,pr,ord,pow⟩ := extraction_spec e
+  obtain ⟨eq,primes,_⟩ := factorization _ (maximalOrder_pos hn)
+  exact ⟨(decomposition_spec hn).mpr ⟨ord,pow⟩,
+    product_unique pr primes (ord.trans eq.symm)⟩
+
+theorem path_independent {r s : Nat} {ps qs : List Nat}
+    (a : Extraction n r ps) (b : Extraction n s qs) : r = s ∧ ps.Perm qs := by
+  obtain ⟨ea,pa⟩ := extraction_canonical a
+  obtain ⟨eb,pb⟩ := extraction_canonical b
+  have pair := Option.some.inj (ea.symm.trans eb)
+  exact ⟨congrArg Prod.fst pair,pa.trans pb.symm⟩
+
+theorem chain_length {r : Nat} {ps : List Nat} (e : Extraction n r ps) :
+    ps.length = (factors (maximalOrder n)).length :=
+  (extraction_canonical e).2.length_eq
+
+theorem product_lower {ps : List Nat} (pr : AllPrime ps) : 2^ps.length ≤ product ps := by
+  induction ps with
+  | nil => exact Nat.le_refl _
+  | cons p ps ih =>
+    have lo := ((prime_iff p).mp (pr p List.mem_cons_self)).1
+    have le := ih (fun q hq => pr q (List.mem_cons_of_mem _ hq))
+    rw [List.length_cons,Nat.pow_succ,Nat.mul_comm,product]
+    exact Nat.mul_le_mul lo le
+
+theorem successful_steps {r : Nat} {ps : List Nat} (e : Extraction n r ps) :
+    ps.length ≤ n.log2.log2 := by
+  obtain ⟨hn,_,_,pr,ord,_⟩ := extraction_spec e
+  have bound := maximalOrder_bound hn
+  have pos := maximalOrder_pos hn
+  apply (Nat.le_log2 (by omega : n.log2 ≠ 0)).mpr
+  rw [← ord] at bound
+  exact Nat.le_trans (product_lower pr) bound
+
+def primeDecompose (n : Nat) : Option (Nat × Nat) :=
+  if 1 < n then
+    let chain := extractChain n
+    some (chain.1,product chain.2)
+  else none
+
+theorem primeDecompose_correct (n : Nat) : primeDecompose n = decompose n := by
+  unfold primeDecompose
+  split
+  next hn => exact (extraction_canonical (chain_valid n hn)).1.symm
+  next hn => exact ((decomposition_none n).mpr (by omega)).symm
+
+theorem build_extraction {r : Nat} (hr : 1 < r) (done : maximalOrder r = 1)
+    {ps : List Nat} (pr : AllPrime ps) : Extraction (r^(product ps)) r ps := by
+  induction ps with
+  | nil =>
+    rw [product,Nat.pow_one]
+    exact Extraction.finish hr done
+  | cons p ps ih =>
+    rw [product,Nat.mul_comm,Nat.pow_mul]
+    exact Extraction.take (pr p List.mem_cons_self)
+      (ih (fun q hq => pr q (List.mem_cons_of_mem _ hq)))
+
+theorem reorder_extraction {r : Nat} {ps qs : List Nat}
+    (e : Extraction n r ps) (perm : ps.Perm qs) : Extraction n r qs := by
+  obtain ⟨_,hr,done,pr,_,pow⟩ := extraction_spec e
+  have valid : AllPrime qs := fun q hq => pr q (perm.mem_iff.mpr hq)
+  have built := build_extraction hr done valid
+  rw [← product_perm perm,pow] at built
+  exact built
+
+theorem all_paths (hn : 1 < n) (r : Nat) (ps : List Nat) :
+    Extraction n r ps ↔ r = (extractChain n).1 ∧ ps.Perm (factors (maximalOrder n)) := by
+  have e := chain_valid n hn
+  constructor
+  · intro path
+    exact ⟨(path_independent path e).1,(extraction_canonical path).2⟩
+  · rintro ⟨rfl,perm⟩
+    exact reorder_extraction e ((extraction_canonical e).2.trans perm.symm)
+
 end PerfectPowers
 end Primes
