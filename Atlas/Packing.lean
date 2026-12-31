@@ -5851,4 +5851,118 @@ theorem zero_weight_rows :
     streamedTable (uniformCorners 0) = [(4,0),(3,0),(2,0),(1,0),(0,0)] ∧
     streamedTable [] = [(0,0)] := by decide
 
+def canExtend (pre : List PrizeDisk) (x : PrizeDisk) : Bool :=
+  inSquare x.1 && (firstOverlap x.1 (pre.map Prod.fst)).isNone
+
+theorem extend_iff {pre : List PrizeDisk} (ok : prizeValid pre) (x : PrizeDisk) :
+    canExtend pre x = true ↔ prizeValid (pre ++ [x]) := by
+  have perm : (x::pre).Perm (pre ++ [x]) := List.perm_append_comm (l₁ := [x]) (l₂ := pre)
+  have eq : prizeValid (pre ++ [x]) ↔ prizeValid (x::pre) :=
+    ⟨prize_reorder perm.symm,prize_reorder perm⟩
+  rw [eq]
+  unfold prizeValid at ok ⊢
+  simp only [canExtend,inSquare,Bool.and_eq_true,List.map_cons,valid_cons_fraction,
+    ok,and_true,← overlap_none_iff]
+  cases firstOverlap x.1 (pre.map Prod.fst) <;> simp
+
+def passesPacking (xs : List PrizeDisk) := (diagnose (xs.map Prod.fst)).isNone
+
+theorem passes_iff (xs : List PrizeDisk) : passesPacking xs = true ↔ prizeValid xs := by
+  rw [prizeValid,← fraction_check_iff,← diagnose_iff,passesPacking]
+  cases diagnose (xs.map Prod.fst) <;> simp
+
+def guardedStep {β : Type} (step : List PrizeDisk → β → β) (xs : List PrizeDisk) (acc : β) :=
+  if passesPacking xs then step xs acc else acc
+
+theorem failed_prefix {β : Type} (step : List PrizeDisk → β → β)
+    (xs pre : List PrizeDisk) (k : Nat) (acc : β) (bad : ¬prizeValid pre) :
+    foldShort (guardedStep step) k xs pre acc = acc := by
+  rw [fold_short_exact]
+  generalize shortLists k xs = rows
+  induction rows with
+  | nil => rfl
+  | cons ys rows ih =>
+    rw [List.foldr_cons,ih,guardedStep,if_neg]
+    intro h
+    exact bad (fraction_sublist ((passes_iff _).mp h)
+      ((List.sublist_append_left pre ys).map Prod.fst))
+
+def foldCompatible {β : Type} (step : List PrizeDisk → β → β) :
+    Nat → List PrizeDisk → List PrizeDisk → β → β
+  | 0, _, pre, acc => step pre acc
+  | _+1, [], pre, acc => step pre acc
+  | k+1, x::xs, pre, acc =>
+    let included := if canExtend pre x then
+      foldCompatible step k xs (pre ++ [x]) acc else acc
+    foldCompatible step (k+1) xs pre included
+
+theorem compatible_exact {β : Type} (step : List PrizeDisk → β → β)
+    (k : Nat) (xs pre : List PrizeDisk) (acc : β) (ok : prizeValid pre) :
+    foldCompatible step k xs pre acc = foldShort (guardedStep step) k xs pre acc := by
+  induction xs generalizing k pre acc with
+  | nil => cases k <;> simp [foldCompatible,foldShort,guardedStep,(passes_iff _).mpr ok]
+  | cons x xs ih =>
+    cases k with
+    | zero => simp [foldCompatible,foldShort,guardedStep,(passes_iff _).mpr ok]
+    | succ k =>
+      rw [foldCompatible,foldShort]
+      have inside :
+          (if canExtend pre x then foldCompatible step k xs (pre ++ [x]) acc else acc) =
+            foldShort (guardedStep step) k xs (pre ++ [x]) acc := by
+        split
+        · rename_i h
+          have validNext := (extend_iff ok x).mp h
+          exact ih k _ _ validNext
+        · rename_i h
+          exact (failed_prefix _ _ _ _ _ (fun v => h ((extend_iff ok x).mpr v))).symm
+      rw [inside]
+      exact ih _ _ _ ok
+
+theorem guarded_filter {β : Type} (step : List PrizeDisk → β → β)
+    (rows : List (List PrizeDisk)) (acc : β) :
+    rows.foldr (guardedStep step) acc = (rows.filter passesPacking).foldr step acc := by
+  induction rows with
+  | nil => rfl
+  | cons ys rows ih =>
+    rw [List.foldr_cons,ih]
+    cases h : passesPacking ys <;> simp [List.filter,guardedStep,h]
+
+theorem compatible_choices {β : Type} (step : List PrizeDisk → β → β)
+    (xs : List PrizeDisk) (acc : β) :
+    foldCompatible step 4 xs [] acc = (prizeChoices xs).foldr step acc := by
+  rw [compatible_exact _ _ _ _ _ (by simp [prizeValid,fractionValid]),fold_short_exact]
+  simp only [List.nil_append]
+  exact guarded_filter _ _ _
+
+def prunedTable (xs : List PrizeDisk) : RewardTable :=
+  let s := foldCompatible recordPrize 4 xs [] initialRewards
+  (s.2.take (s.1+1)).reverse
+
+theorem pruned_table_exact (xs : List PrizeDisk) : prunedTable xs = rewardTable xs := by
+  rw [← streamed_table_exact]
+  have eq : foldCompatible recordPrize 4 xs [] initialRewards = streamedState xs :=
+    compatible_exact _ _ _ _ _ (by simp [prizeValid,fractionValid])
+  simp only [prunedTable,streamedTable,eq]
+
+def compatibleLeaves (xs : List PrizeDisk) :=
+  foldCompatible (fun _ n => n+1) 4 xs [] (0 : Nat)
+
+theorem compatible_leaves (xs : List PrizeDisk) :
+    compatibleLeaves xs = (prizeChoices xs).length := by
+  rw [compatibleLeaves,compatible_choices]
+  generalize prizeChoices xs = rows
+  induction rows with
+  | nil => rfl
+  | cons a rows ih => simp [ih]
+
+theorem leaf_bound (xs : List PrizeDisk) :
+    compatibleLeaves xs ≤ (shortLists 4 xs).length := by
+  rw [compatible_leaves,prizeChoices]
+  exact List.filter_sublist.length_le
+
+theorem central_pruning :
+    let xs := ((⟨(2,2),1,by decide⟩,10) : PrizeDisk) :: uniformCorners 1
+    compatibleLeaves xs = 17 ∧ (shortLists 4 xs).length = 31 ∧
+    prunedTable xs = [(4,4),(3,3),(2,2),(1,10),(0,0)] := by decide
+
 end Packing
