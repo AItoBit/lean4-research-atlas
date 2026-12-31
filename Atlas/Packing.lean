@@ -6848,7 +6848,7 @@ theorem block_winners_exact (bs : List DiskBlock) (d : Nat) :
   | nil => rfl
   | cons ys rows ih =>
     unfold totalWeight at *
-    by_cases h : prize ys + ys.length*d = v <;> simp [List.filter,h,ih,Nat.add_comm]
+    by_cases h : prize ys + ys.length*d = v <;> simp [List.filter,h,ih] <;> omega
 
 theorem million_copies :
     let a : PrizeDisk := (⟨(1,1),1,by decide⟩,3)
