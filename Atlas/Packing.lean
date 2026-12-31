@@ -8633,7 +8633,7 @@ theorem multiplicity_positive (xs : List PrizeDisk) (c : Nat) :
   · intro mem
     exact weight_positive _ (fun v => if c = v then 1 else 0) mem (by simp)
 
-theorem indicator_once (cs : List Nat) (nd : cs.Nodup) (v : Nat) (mem : v ∈ cs) :
+theorem indicator_once {α : Type} [DecidableEq α] (cs : List α) (nd : cs.Nodup) (v : α) (mem : v ∈ cs) :
     totalWeight cs (fun c => if c = v then 1 else 0) = 1 := by
   induction cs with
   | nil => simp at mem
@@ -9381,5 +9381,133 @@ theorem three_center_mass :
     let b : PrizeDisk := (⟨(3,3),1,by decide⟩,1)
     let c : PrizeDisk := (⟨(1,3),1,by decide⟩,1)
     shuffleTotal [a,b,a,c] = 112 := by decide
+
+def centerFreq (xs : List PrizeDisk) (a : PrizeDisk) := totalWeight xs (centerHit a)
+
+theorem one_anchor (xs : List PrizeDisk) (x : PrizeDisk) (hx : x ∈ xs) :
+    totalWeight (anchors xs) (fun a => centerHit a x) = 1 := by
+  obtain ⟨nd,keys⟩ := anchor_keys xs
+  have eq := indicator_once _ nd (diskKey x) ((keys _).mpr (List.mem_map_of_mem hx))
+  rw [weight_map] at eq
+  simpa only [centerHit,eq_comm] using eq
+
+theorem anchor_sum (xs : List PrizeDisk) (w : PrizeDisk → Nat)
+    (same : ∀ a b, diskKey a = diskKey b → w a = w b) :
+    totalWeight xs w = totalWeight (anchors xs) (fun a => w a * centerFreq xs a) := by
+  have localEq (x : PrizeDisk) (hx : x ∈ xs) :
+      w x = totalWeight (anchors xs) (fun a => w a * centerHit a x) := by
+    calc
+      w x = w x * totalWeight (anchors xs) (fun a => centerHit a x) := by
+        rw [one_anchor _ _ hx,Nat.mul_one]
+      _ = _ := by
+        rw [← scale_total]
+        apply weight_congr
+        intro a _
+        by_cases h : diskKey x = diskKey a
+        · rw [same x a h]
+        · simp [centerHit,h]
+  rw [weight_congr xs localEq,weight_exchange xs _ (fun x a => w a * centerHit a x)]
+  apply weight_congr
+  intro a _
+  exact scale_total xs (centerHit a) (w a)
+
+theorem anchor_positive (xs : List PrizeDisk) (a : PrizeDisk) (ha : a ∈ anchors xs) :
+    0 < centerFreq xs a := by
+  have mem := (anchor_keys xs).2 (diskKey a) |>.mp (List.mem_map_of_mem ha)
+  obtain ⟨b,hb,h⟩ := List.mem_map.mp mem
+  exact weight_positive xs (centerHit a) hb (by simp [centerHit,h])
+
+theorem union_frequency (xs : List PrizeDisk) (a b : PrizeDisk) (ne : diskKey a ≠ diskKey b) :
+    eligibleCount xs (centerRace a b) = centerFreq xs a + centerFreq xs b := by
+  unfold centerFreq
+  rw [← weight_add]
+  apply weight_congr
+  intro x _
+  by_cases h : diskKey x = diskKey a
+  · simp [centerRace,centerHit,h,ne]
+  · by_cases k : diskKey x = diskKey b <;> simp [centerRace,centerHit,h,k]
+
+def jointCharge (f m n : Nat) :=
+  n * (f * m / (m+n)) + m * (f * n / (n+m))
+
+def profileMass (f : Nat) : List Nat → Nat
+  | [] => 0
+  | m::ns => f*m + totalWeight ns (jointCharge f m) + profileMass f ns
+
+def directedMass (xs : List PrizeDisk) (a b : PrizeDisk) :=
+  pairMass xs a b * centerFreq xs b
+
+theorem diagonal_charge (xs : List PrizeDisk) (a : PrizeDisk) (ha : a ∈ anchors xs) :
+    directedMass xs a a = orderFactorial xs.length * centerFreq xs a := by
+  have eq : eligibleCount xs (centerRace a a) = centerFreq xs a := by
+    apply weight_congr
+    intro x _
+    simp [centerRace,centerHit]
+  rw [directedMass,pairMass,eq]
+  change orderFactorial xs.length * centerFreq xs a / centerFreq xs a * _ = _
+  rw [Nat.mul_div_cancel _ (anchor_positive xs a ha)]
+
+theorem joint_charge (xs : List PrizeDisk) (a b : PrizeDisk) (h : diskKey a ≠ diskKey b) :
+    directedMass xs a b + directedMass xs b a =
+      jointCharge (orderFactorial xs.length) (centerFreq xs a) (centerFreq xs b) := by
+  unfold directedMass pairMass jointCharge
+  rw [union_frequency xs a b h,union_frequency xs b a (Ne.symm h),
+    Nat.mul_comm _ (centerFreq xs b),Nat.mul_comm _ (centerFreq xs a)]
+  rfl
+
+theorem profile_decomposition (xs as_ : List PrizeDisk) (sub : as_ ⊆ anchors xs)
+    (nd : (as_.map diskKey).Nodup) :
+    totalWeight as_ (fun a => totalWeight as_ (directedMass xs a)) =
+      profileMass (orderFactorial xs.length) (as_.map (centerFreq xs)) := by
+  induction as_ with
+  | nil => rfl
+  | cons a rs ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    have recEq := ih (fun x hx => sub (List.mem_cons_of_mem _ hx)) tail
+    have cross : totalWeight rs (directedMass xs a) +
+        totalWeight rs (fun b => directedMass xs b a) =
+        totalWeight (rs.map (centerFreq xs))
+          (jointCharge (orderFactorial xs.length) (centerFreq xs a)) := by
+      rw [← weight_add,weight_map]
+      apply weight_congr
+      intro b hb
+      exact joint_charge xs a b (fun h => fresh (List.mem_map.mpr ⟨b,hb,h.symm⟩))
+    change directedMass xs a a + totalWeight rs (directedMass xs a) +
+      totalWeight rs (fun b => directedMass xs b a + totalWeight rs (directedMass xs b)) = _
+    rw [weight_add,recEq,diagonal_charge xs a (sub (by simp)),List.map_cons,profileMass]
+    omega
+
+def frequencyTotal (ns : List Nat) :=
+  let f := orderFactorial (frequencyMass ns)
+  profileMass f ns - f * ns.length
+
+theorem anchor_length (xs : List PrizeDisk) : (anchors xs).length = centerCount xs := by
+  have aux (gs : CenterRows) (full : FilledRows gs) : (spokes gs).length = gs.length := by
+    induction gs with
+    | nil => rfl
+    | cons r gs ih =>
+      have e := ih (fun x hx => full x (List.mem_cons_of_mem _ hx))
+      cases r with
+      | nil => exact False.elim (full [] (by simp) rfl)
+      | cons a rs => simp [spokes,e]
+  exact aux _ (partition_filled xs)
+
+theorem frequencyTotal_exact (xs : List PrizeDisk) :
+    frequencyTotal ((anchors xs).map (centerFreq xs)) =
+      totalWeight (ticketOrders xs) scanTickets := by
+  have len : frequencyMass ((anchors xs).map (centerFreq xs)) = xs.length := by
+    have e := anchor_sum xs (fun _ => 1) (by intros; rfl)
+    rw [weight_one] at e
+    simpa [frequencyMass,weight_map] using e.symm
+  rw [← shuffleTotal_exact,frequencyTotal,len,List.length_map,anchor_length,
+    ← profile_decomposition xs _ (fun _ h => h) (anchor_keys xs).1,shuffleTotal]
+  congr 1
+  apply weight_congr
+  intro a _
+  symm
+  apply anchor_sum
+  intro b c h
+  have e : centerRace a b = centerRace a c := by funext x; simp [centerRace,h]
+  rw [pairMass,pairMass,e]
 
 end Packing
