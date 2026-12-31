@@ -4222,6 +4222,10 @@ theorem forward_mem {α : Type} (a b : α) (xs : List α) :
   | cons c xs ih =>
     rw [forwardPairs,List.mem_append,ih,List.sublist_cons_iff]
     simp [List.singleton_sublist,eq_comm,or_comm,and_comm]
+    apply or_congr Iff.rfl
+    constructor
+    · rintro ⟨x,⟨e,rfl⟩,mem⟩; exact ⟨e,mem⟩
+    · rintro ⟨e,mem⟩; exact ⟨b,⟨e,rfl⟩,mem⟩
 
 theorem forward_project {α β : Type} (f : α → β) (xs : List α) :
     forwardPairs (xs.map f) = (forwardPairs xs).map (fun ab => (f ab.1,f ab.2)) := by
@@ -4238,7 +4242,7 @@ theorem forward_unique {α : Type} {xs : List α} (nd : xs.Nodup) :
     rw [forwardPairs,List.Nodup,List.pairwise_append]
     refine ⟨?_,ih tail,?_⟩
     · rw [List.pairwise_map]
-      exact tail.imp (fun _ _ ne eq => ne (congrArg Prod.snd eq))
+      exact tail.imp (fun ne eq => ne (congrArg Prod.snd eq))
     · intro u hu v hv eq
       obtain ⟨b,_,rfl⟩ := List.mem_map.mp hu
       subst v
