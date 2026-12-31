@@ -6205,4 +6205,130 @@ theorem all_zero_tie :
     let t := countWinners (uniformCorners 0)
     bonusWinners t 0 = 16 ∧ bonusWinners t 1 = 1 := by decide
 
+def WinningSize (xs : List PrizeDisk) (d k : Nat) : Prop :=
+  ∃ ys ∈ prizeChoices xs, ys.length = k ∧ prize ys + k*d = bonusValue xs d
+
+def SizeTie (xs : List PrizeDisk) (d : Nat) : Prop :=
+  ∃ i j : Nat, i < j ∧ WinningSize xs d i ∧ WinningSize xs d j
+
+theorem winning_size_table (xs : List PrizeDisk) (d k : Nat) :
+    WinningSize xs d k ↔ ∃ w, (k,w) ∈ rewardTable xs ∧
+      w + k*d = tableValue (rewardTable xs) d := by
+  rw [table_value_exact]
+  constructor
+  · rintro ⟨ys,hy,rfl,eq⟩
+    obtain ⟨w,mem,le⟩ := table_covers hy
+    obtain ⟨zs,hz,sz,val⟩ := table_realized mem
+    obtain ⟨sub,ok⟩ := (prize_choices _ _).mp hz
+    have ub := bonus_lower sub ok d
+    rw [val,sz] at ub
+    exact ⟨w,mem,by omega⟩
+  · rintro ⟨w,mem,eq⟩
+    obtain ⟨ys,hy,sz,val⟩ := table_realized mem
+    exact ⟨ys,hy,sz,by rw [val,eq]⟩
+
+theorem winning_size_mono {xs : List PrizeDisk} {d e i j : Nat}
+    (lt : d < e) (a : WinningSize xs d i) (b : WinningSize xs e j) : i ≤ j := by
+  obtain ⟨ys,hy,rfl,ey⟩ := a
+  obtain ⟨zs,hz,rfl,ez⟩ := b
+  obtain ⟨sy,vy⟩ := (prize_choices _ _).mp hy
+  obtain ⟨sz,vz⟩ := (prize_choices _ _).mp hz
+  exact bonus_size_mono lt sy vy sz vz ey.symm ez.symm
+
+theorem winning_size_cap {xs : List PrizeDisk} {d k : Nat}
+    (h : WinningSize xs d k) : k ≤ 4 := by
+  obtain ⟨ys,hy,rfl,_⟩ := h
+  have cap := fraction_upper ((prize_choices _ _).mp hy).2
+  simpa using cap
+
+theorem tie_changes_size {xs : List PrizeDisk} {d e i j : Nat}
+    (lt : i < j) (a : WinningSize xs d i) (b : WinningSize xs d j)
+    (c : WinningSize xs e i) (f : WinningSize xs e j) : d = e := by
+  rcases Nat.lt_trichotomy d e with h | h | h
+  · exact False.elim (Nat.not_le_of_lt lt (winning_size_mono h b c))
+  · exact h
+  · exact False.elim (Nat.not_le_of_lt lt (winning_size_mono h f a))
+
+theorem tie_below_threshold {xs : List PrizeDisk} {d : Nat}
+    (tie : SizeTie xs d) : d < bonusThreshold xs := by
+  obtain ⟨i,j,lt,⟨a,ma,rfl,ea⟩,⟨b,mb,rfl,eb⟩⟩ := tie
+  apply Nat.lt_of_not_ge
+  intro le
+  have force := (forces_exact xs d).mpr le
+  have := force a ma ea
+  have := force b mb eb
+  omega
+
+theorem positive_winning_size {xs : List PrizeDisk} {d k : Nat}
+    (pos : 0 < prize (prizeRepair xs)) (win : WinningSize xs d k) : 1 ≤ k := by
+  have h := (bonus_increment xs 0 d).1
+  rw [bonus_zero,Nat.zero_add] at h
+  obtain ⟨ys,_,rfl,eq⟩ := win
+  cases ys with
+  | nil =>
+    change 0 + 0*d = _ at eq
+    omega
+  | cons => simp
+
+theorem tie_length_bound (xs : List PrizeDisk) (ds : List Nat) (m : Nat)
+    (ordered : ds.Pairwise (· < ·)) (ties : ∀ d ∈ ds, SizeTie xs d)
+    (floorSize : ∀ d ∈ ds, ∀ k, WinningSize xs d k → m ≤ k) :
+    ds.length + m ≤ max 4 m := by
+  induction ds generalizing m with
+  | nil => simp
+  | cons d ds ih =>
+    obtain ⟨before,rest⟩ := List.pairwise_cons.mp ordered
+    obtain ⟨i,j,lt,a,b⟩ := ties d (by simp)
+    have low := floorSize d (by simp) i a
+    have cap := winning_size_cap b
+    have tail := ih j rest (fun e he => ties e (List.mem_cons_of_mem _ he))
+      (fun e he _ win => winning_size_mono (before e he) b win)
+    rw [List.length_cons]
+    omega
+
+theorem at_most_three_ties (xs : List PrizeDisk) (ds : List Nat)
+    (ordered : ds.Pairwise (· < ·)) (ties : ∀ d ∈ ds, SizeTie xs d) : ds.length ≤ 3 := by
+  by_cases pos : 0 < prize (prizeRepair xs)
+  · have := tie_length_bound xs ds 1 ordered ties (fun _ _ _ => positive_winning_size pos)
+    omega
+  · have onlyZero : ∀ d ∈ ds, d = 0 := by
+      intro d hd
+      have := tie_below_threshold (ties d hd)
+      have := threshold_upper xs
+      omega
+    match ds with
+    | [] => decide
+    | [_] => simp
+    | d::e::rest =>
+      have lt := (List.pairwise_cons.mp ordered).1 e (by simp)
+      have := onlyZero d (by simp)
+      have := onlyZero e (by simp)
+      omega
+
+def threeBreaks : List PrizeDisk :=
+  (⟨(2,2),1,by decide⟩,6) :: (⟨(2,1),1,by decide⟩,3) ::
+  (⟨(2,3),1,by decide⟩,2) :: uniformCorners 0
+
+set_option maxRecDepth 8192 in
+theorem three_break_rows :
+    rewardTable threeBreaks = [(4,0),(3,3),(2,5),(1,6),(0,0)] := by
+  rw [← pruned_table_exact]
+  decide
+
+theorem three_ties_attained :
+    [1,2,3].Pairwise (· < ·) ∧ ∀ d ∈ [1,2,3], SizeTie threeBreaks d := by
+  refine ⟨by decide,?_⟩
+  intro d hd
+  simp at hd
+  rcases hd with rfl | rfl | rfl
+  · refine ⟨1,2,by decide,?_,?_⟩
+    · rw [winning_size_table,three_break_rows]; exact ⟨6,by decide⟩
+    · rw [winning_size_table,three_break_rows]; exact ⟨5,by decide⟩
+  · refine ⟨2,3,by decide,?_,?_⟩
+    · rw [winning_size_table,three_break_rows]; exact ⟨5,by decide⟩
+    · rw [winning_size_table,three_break_rows]; exact ⟨3,by decide⟩
+  · refine ⟨3,4,by decide,?_,?_⟩
+    · rw [winning_size_table,three_break_rows]; exact ⟨3,by decide⟩
+    · rw [winning_size_table,three_break_rows]; exact ⟨0,by decide⟩
+
 end Packing
