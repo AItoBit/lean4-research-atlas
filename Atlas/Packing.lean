@@ -8471,14 +8471,25 @@ theorem sparse_exact (k : Nat) (ns : List Nat) (len : ns.length = k) (v : Nat) :
         have tail := List.Perm.cons_inv (p.trans (List.perm_cons_erase mem))
         refine ⟨frequencyLoad ms,(unique_mem _ _).mpr (List.mem_flatMap.mpr
           ⟨n,(unique_mem _ _).mpr mem,(ih _ small _).mpr ⟨ms,tail,rfl⟩⟩),?_⟩
-        rw [frequencyLoad (n::ms),show frequencyMass (n::ms) = frequencyMass ns from weight_perm p id]
+        rw [frequencyLoad,show frequencyMass (n::ms) = frequencyMass ns from weight_perm p id]
 
 theorem sparse_nodup (k : Nat) (ns : List Nat) : (sparseLoads k ns).Nodup := by
   cases k with
   | zero => simp [sparseLoads]
   | succ k =>
     rw [sparseLoads]
-    exact (unique_nodup _).map (fun _ _ h => Nat.add_left_cancel h)
+    have shift (xs : List Nat) (nd : xs.Nodup) :
+        (xs.map (fun x => frequencyMass ns + x)).Nodup := by
+      induction xs with
+      | nil => simp
+      | cons x xs ih =>
+        obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+        rw [List.map_cons,List.nodup_cons]
+        refine ⟨?_,ih tail⟩
+        intro h
+        obtain ⟨y,hy,eq⟩ := List.mem_map.mp h
+        exact fresh ((Nat.add_left_cancel eq) ▸ hy)
+    exact shift _ (unique_nodup _)
 
 def sparseCosts (xs : List PrizeDisk) :=
   let ns := rowSizes (partitionCenters xs).1
