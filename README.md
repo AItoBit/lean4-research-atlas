@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Strictly dominated rewards can be removed without losing any tied winner | Can we filter blocks without expanding copies? |
+| Geometry | Filtering compressed records preserves optimal counts | Can we combine independently filtered partitions? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -823,9 +823,15 @@ At each rational center, keep every record attaining the local maximum reward. F
 
 The proof of `best_unbeaten` replaces a strictly inferior record by a better one at the same center, preserving feasibility and cardinality. The lemma `short_filter` relates filtering the input to filtering the enumerated selections. Together they give `elite_winners`, equality of ordered lists for every natural bonus, including repeated entries.
 
+### Filtering without expanding the input
+
+At a single center, consider four blocks with (reward, copies) equal to (7, 400000), (99, 0), (6, 900000), (7, 600000). The empty block cannot set a maximum. Removing it and the lower reward leaves two adjacent runs that merge into (7, 1000000). The example `empty_reward_guard` checks the resulting block and the million winning singletons at zero bonus.
+
+The procedure `prepareRuns` compares records against positive-count blocks, then merges consecutive identical survivors. Theorems `prepare_fixed` and `prepare_size` show that a second pass leaves the result unchanged and that the number of blocks cannot grow. For any natural bonus, `prepare_value` and `prepare_winners` establish preservation of the optimum and its multiplicity. Comparing each block with the support may still take quadratically many comparisons in the number of blocks.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,686 nonblank lines and 1,409 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,754 nonblank lines and 1,422 theorem declarations including private lemmas.
 
 ```sh
 lake build

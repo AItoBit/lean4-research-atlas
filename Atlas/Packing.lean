@@ -7283,4 +7283,88 @@ theorem elite_ties :
     let xs : List PrizeDisk := [(p,2),(q,5),(p,5)]
     elite xs = [(q,5),(p,5)] ∧ (winnersAt (elite xs) 0).length = 2 := by decide
 
+theorem unbeaten_support (bs : Runs) (a : PrizeDisk) :
+    unbeaten (blockSupport bs) a = unbeaten (expandBlocks bs) a := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [unbeaten,List.all_eq_true,support_exact]
+
+def retainBlocks (f : PrizeDisk → Bool) (bs : Runs) :=
+  bs.filter fun b => decide (0 < b.2) && f b.1
+
+theorem filter_copies (f : PrizeDisk → Bool) (a : PrizeDisk) (n : Nat) :
+    (List.replicate n a).filter f = if f a then List.replicate n a else [] := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    cases h : f a <;> simp [List.replicate_succ,List.filter,h,ih]
+
+theorem retain_expansion (f : PrizeDisk → Bool) (bs : Runs) :
+    expandBlocks (retainBlocks f bs) = (expandBlocks bs).filter f := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+    obtain ⟨a,n⟩ := b
+    unfold retainBlocks expandBlocks at *
+    cases n with
+    | zero => simp [List.filter,ih]
+    | succ n =>
+      cases h : f a <;> simp [List.filter,h,List.filter_append,filter_copies,ih]
+
+def eliteBlocks (bs : Runs) := retainBlocks (unbeaten (blockSupport bs)) bs
+
+theorem elite_expansion (bs : Runs) :
+    expandBlocks (eliteBlocks bs) = elite (expandBlocks bs) := by
+  rw [eliteBlocks,retain_expansion,elite]
+  exact congrArg (fun f => (expandBlocks bs).filter f) (funext (unbeaten_support bs))
+
+theorem elite_blocks_mem (b : DiskBlock) (bs : Runs) :
+    b ∈ eliteBlocks bs ↔ b ∈ bs ∧ 0 < b.2 ∧ unbeaten (expandBlocks bs) b.1 = true := by
+  simp [eliteBlocks,retainBlocks,unbeaten_support]
+
+theorem unbeaten_subset {xs ys : List PrizeDisk} (sub : xs ⊆ ys) {a : PrizeDisk}
+    (h : unbeaten ys a = true) : unbeaten xs a = true := by
+  simp only [unbeaten,List.all_eq_true] at *
+  exact fun b hb => h b (sub hb)
+
+theorem elite_blocks_fixed (bs : Runs) :
+    eliteBlocks (eliteBlocks bs) = eliteBlocks bs := by
+  change (eliteBlocks bs).filter _ = _
+  apply List.filter_eq_self.mpr
+  intro b hb
+  obtain ⟨_,pos,good⟩ := (elite_blocks_mem _ _).mp hb
+  have sub : expandBlocks (eliteBlocks bs) ⊆ expandBlocks bs := by
+    rw [elite_expansion,elite]
+    exact List.filter_sublist.subset
+  simp only [Bool.and_eq_true,decide_eq_true_eq,unbeaten_support]
+  exact ⟨pos,unbeaten_subset sub good⟩
+
+def prepareRuns (bs : Runs) := compactRuns (eliteBlocks bs)
+
+theorem prepare_expansion (bs : Runs) :
+    expandBlocks (prepareRuns bs) = elite (expandBlocks bs) := by
+  rw [prepareRuns,compact_expand,elite_expansion]
+
+theorem prepare_size (bs : Runs) : (prepareRuns bs).length ≤ bs.length :=
+  Nat.le_trans (compact_length _) List.filter_sublist.length_le
+
+theorem prepare_fixed (bs : Runs) : prepareRuns (prepareRuns bs) = prepareRuns bs := by
+  unfold prepareRuns
+  apply (compact_canonical _ _).mpr
+  rw [elite_expansion,compact_expand,← elite_expansion,elite_blocks_fixed]
+
+theorem prepare_value (bs : Runs) (d : Nat) :
+    bonusValue (blockSupport (prepareRuns bs)) d = bonusValue (blockSupport bs) d := by
+  rw [support_value,support_value,prepare_expansion,elite_value]
+
+theorem prepare_winners (bs : Runs) (d : Nat) :
+    blockWinners (prepareRuns bs) d = blockWinners bs d := by
+  rw [block_winners_exact,block_winners_exact,prepare_expansion,elite_winners]
+
+theorem empty_reward_guard :
+    let p : FractionCenter := ⟨(1,1),1,by decide⟩
+    let a : PrizeDisk := (p,7)
+    let bs : Runs := [(a,400000),((p,99),0),((p,6),900000),(a,600000)]
+    prepareRuns bs = [(a,1000000)] ∧ blockWinners (prepareRuns bs) 0 = 1000000 := by
+  decide
+
 end Packing
