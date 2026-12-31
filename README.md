@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | A certified dyadic interval gives exact bisection counts | What is the combined cost over all tested exponents? |
+| Primes | Exact early stopping and logarithmic-block comparison bounds | Can repeated prime-order extraction recover the maximal order? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -77,9 +77,15 @@ Trace counts comparisons of the midpoint power against the input. The original i
 
 The descending exponent search now calls shortExact. Its output agrees with exactRoot for every positive order. On the 100th root of 3^100 the new interval requires two comparisons versus at least 158 on the original interval. This example concerns a single root test.
 
+### Total search cost
+
+For n above one let L = floor(log2 n) and let m be its maximal power order. The scan tests L+1-m exponents, from L down to m inclusive. Its exact number of comparisons is the sum of floor(L/j)+2 over those indices j. One comparison per index is the final equality check. The rest are midpoint power comparisons. ScanTrace records both, and trace_agrees connects each valid trace to the executable output and cost.
+
+Theorem total_comparisons bounds this sum by L times (floor(log2 L)+5) using doubling blocks. This excludes the cost of arithmetic, branching and evaluating the cost counters. For 4096 the search succeeds on the first attempt with three comparisons. For 4097 it needs 12 attempts and 59 comparisons. The full search on 3^100 costs 177 comparisons, including 59 final equality tests.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,380 nonblank lines and 246 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,519 nonblank lines and 258 theorem declarations including private lemmas.
 
 ```sh
 lake build

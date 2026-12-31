@@ -1240,5 +1240,160 @@ theorem primitiveCheck_correct (hn : 1 < n) :
     | false => exact Or.inl rfl
     | true => exact Or.inr (all p h)
 
+def prefixCost (n : Nat) : Nat → Nat
+  | 0 => 0
+  | j+1 => prefixCost n j + rootBits n (j+1)
+
+def scanCost (n : Nat) : Nat → Nat
+  | 0 => 0
+  | j+1 => rootBits n (j+1) +
+      (if (shortExact n (j+1)).isSome then 0 else scanCost n j)
+
+def attempts (n : Nat) : Nat → Nat
+  | 0 => 0
+  | j+1 => 1 + (if (shortExact n (j+1)).isSome then 0 else attempts n j)
+
+theorem scan_accounting {limit r : Nat} (h : scanRoots n limit = some (r,k)) :
+    scanCost n limit + prefixCost n (k-1) = prefixCost n limit ∧
+    attempts n limit + k = limit+1 := by
+  induction limit with
+  | zero => contradiction
+  | succ j ih =>
+    rw [scanRoots] at h
+    rw [scanCost,attempts,prefixCost]
+    cases eq : shortExact n (j+1) with
+    | none =>
+      rw [eq] at h
+      obtain ⟨cost,num⟩ := ih h
+      simp only [Option.isSome_none,Bool.false_eq_true,if_false]
+      omega
+    | some x =>
+      simp only [eq,Option.some.injEq,Prod.mk.injEq] at h
+      obtain ⟨rfl,rfl⟩ := h
+      simp [Nat.add_comm]
+
+theorem total_accounting (hn : 1 < n) :
+    scanCost n n.log2 = prefixCost n n.log2 - prefixCost n (maximalOrder n-1) ∧
+    attempts n n.log2 = n.log2 + 1 - maximalOrder n := by
+  obtain ⟨r,eq⟩ := (maximalOrder_spec hn).1
+  have h := (decomposition_spec hn).mpr ⟨rfl,eq⟩
+  obtain ⟨cost,num⟩ := scan_accounting h
+  omega
+
+theorem prefix_mono (n : Nat) {a b : Nat} (le : a ≤ b) :
+    prefixCost n a ≤ prefixCost n b := by
+  induction b with
+  | zero => simp [show a = 0 by omega]
+  | succ j ih =>
+    by_cases h : a = j+1
+    · exact Nat.le_of_eq (congrArg (prefixCost n) h)
+    · have step := ih (by omega)
+      rw [prefixCost]
+      omega
+
+theorem cost_block (n a m : Nat) (pos : 0 < a) :
+    prefixCost n (a+m) ≤ prefixCost n a + m * (n.log2/a+1) := by
+  induction m with
+  | zero => simp
+  | succ j ih =>
+    have le := Nat.div_le_div_left (a := n.log2) (by omega : a ≤ a+j+1) pos
+    rw [← Nat.add_assoc,prefixCost,Nat.succ_mul]
+    unfold rootBits
+    omega
+
+theorem cost_double (n a : Nat) (pos : 0 < a) :
+    prefixCost n (a+a) ≤ prefixCost n a + n.log2 + a := by
+  have h := cost_block n a a pos
+  rw [Nat.mul_add,Nat.mul_one] at h
+  have le := Nat.mul_div_le n.log2 a
+  omega
+
+theorem dyadic_prefix (n b : Nat) :
+    prefixCost n (2^b) ≤ (b+1)*n.log2 + 2^b := by
+  induction b with
+  | zero => simp [prefixCost,rootBits]
+  | succ j ih =>
+    have step := cost_double n (2^j) (Nat.pow_pos (by decide))
+    rw [Nat.pow_succ,Nat.mul_two,Nat.succ_mul (j+1)]
+    omega
+
+theorem full_scan_bound (n : Nat) :
+    prefixCost n n.log2 ≤ (n.log2.log2 + 4) * n.log2 := by
+  by_cases zero : n.log2 = 0
+  · simp [zero,prefixCost]
+  have low := Nat.log2_self_le zero
+  have high := Nat.lt_log2_self (n := n.log2)
+  have bound := Nat.le_trans (prefix_mono n (Nat.le_of_lt high))
+    (dyadic_prefix n (n.log2.log2+1))
+  rw [Nat.pow_succ] at bound
+  rw [Nat.add_mul,Nat.add_mul] at bound
+  rw [Nat.add_mul]
+  omega
+
+theorem actual_scan_bound (hn : 1 < n) :
+    scanCost n n.log2 ≤ (n.log2.log2 + 4) * n.log2 := by
+  rw [(total_accounting hn).1]
+  exact Nat.le_trans (Nat.sub_le _ _) (full_scan_bound n)
+
+inductive ScanTrace (n : Nat) : Nat → Option (Nat × Nat) → Nat → Prop where
+  | empty : ScanTrace n 0 none 0
+  | hit {j r steps}
+      (t : Trace n (j+1) 0 (2 ^ rootBits n (j+1)) r steps)
+      (exactPower : r^(j+1) = n) : ScanTrace n (j+1) (some (r,j+1)) (steps+1)
+  | miss {j r steps result rest}
+      (t : Trace n (j+1) 0 (2 ^ rootBits n (j+1)) r steps)
+      (notPower : r^(j+1) ≠ n) (tail : ScanTrace n j result rest) :
+      ScanTrace n (j+1) result (steps+1+rest)
+
+theorem scan_trace (n limit : Nat) :
+    ScanTrace n limit (scanRoots n limit) (scanCost n limit + attempts n limit) := by
+  induction limit with
+  | zero => exact ScanTrace.empty
+  | succ j ih =>
+    have t := short_cost n (by omega : 0 < j+1)
+    rw [scanRoots,scanCost,attempts,shortExact_correct n (by omega : 0 < j+1)]
+    by_cases hit : (floorRoot n (j+1))^(j+1) = n
+    · have eq := (exactRoot_some n _ (by omega : 0 < j+1)).mpr hit
+      simp only [eq,Option.isSome_some,if_true,Nat.add_zero]
+      exact ScanTrace.hit t hit
+    · have eq : exactRoot n (j+1) = none := by simp [exactRoot,hit]
+      simp only [eq,Option.isSome_none,Bool.false_eq_true,if_false]
+      rw [show rootBits n (j+1) + scanCost n j + (1 + attempts n j) =
+        rootBits n (j+1) + 1 + (scanCost n j + attempts n j) by omega]
+      exact ScanTrace.miss t hit ih
+
+theorem trace_agrees {limit cost : Nat} {result : Option (Nat × Nat)}
+    (run : ScanTrace n limit result cost) :
+    result = scanRoots n limit ∧ cost = scanCost n limit + attempts n limit := by
+  induction run with
+  | empty => exact ⟨rfl,rfl⟩
+  | @hit j r steps t power =>
+    have count := dyadic_steps t (b := rootBits n (j+1)) (by simp)
+    have root : shortRoot n (j+1) = r := trace_result t
+    have eq : shortExact n (j+1) = some r := by simp [shortExact,root,power]
+    simp [scanRoots,scanCost,attempts,eq,count]
+  | @miss j r steps result rest t bad _ ih =>
+    have count := dyadic_steps t (b := rootBits n (j+1)) (by simp)
+    have root : shortRoot n (j+1) = r := trace_result t
+    have eq : shortExact n (j+1) = none := by simp [shortExact,root,bad]
+    simp only [scanRoots,scanCost,attempts,eq,Option.isSome_none,Bool.false_eq_true,if_false]
+    exact ⟨ih.1,by omega⟩
+
+theorem total_comparisons (hn : 1 < n) {result : Option (Nat × Nat)} {cost : Nat}
+    (run : ScanTrace n n.log2 result cost) :
+    result = decompose n ∧ cost ≤ (n.log2.log2 + 5) * n.log2 := by
+  obtain ⟨output,eq⟩ := trace_agrees run
+  have bound := actual_scan_bound hn
+  have num := (total_accounting hn).2
+  have pos := maximalOrder_pos hn
+  rw [Nat.add_mul] at bound
+  rw [Nat.add_mul]
+  exact ⟨output,by omega⟩
+
+theorem primitive_cost (hn : 1 < n) (primitive : maximalOrder n = 1) :
+    scanCost n n.log2 + attempts n n.log2 = prefixCost n n.log2 + n.log2 := by
+  obtain ⟨cost,num⟩ := total_accounting hn
+  simp [cost,num,primitive,prefixCost]
+
 end PerfectPowers
 end Primes
