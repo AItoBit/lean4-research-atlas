@@ -4603,6 +4603,7 @@ theorem scan_step (k : Nat) (x : FractionCenter) (xs pre best : List FractionCen
   unfold scanRepair
   rw [measuredRepair,slot_spec]
   split <;> simp_all
+  split <;> rfl
 
 theorem scan_fold (k : Nat) (xs pre best : List FractionCenter) :
     scanRepair k xs pre best = foldRepairs pre (shortLists k xs) best := by
@@ -4663,6 +4664,7 @@ theorem visit_step (k : Nat) (x : FractionCenter) (xs pre best : List FractionCe
   unfold repairVisits scanRepair
   rw [measuredRepair]
   split <;> simp_all
+  split <;> rfl
 
 theorem visit_invalid (k : Nat) (xs pre best : List FractionCenter)
     (bad : ¬fractionValid pre) : repairVisits k xs pre best = 1 := by
@@ -4671,7 +4673,7 @@ theorem visit_invalid (k : Nat) (xs pre best : List FractionCenter)
     | none => exact False.elim (bad ((fraction_check_iff _).mp ((diagnose_iff _).mp e)))
     | some => rfl
   cases k with
-  | zero => rfl
+  | zero => simp [repairVisits,measuredRepair]
   | succ k =>
     cases xs with
     | nil => rfl
@@ -4728,8 +4730,8 @@ theorem visits_candidates (xs pre best : List FractionCenter) (k : Nat) :
     cases k with
     | zero => exact Nat.le_refl _
     | succ k =>
-      have a := ih k (pre ++ [x]) best
-      have b := ih (k+1) pre (scanRepair k xs (pre ++ [x]) best)
+      have a := ih (pre ++ [x]) best k
+      have b := ih pre (scanRepair k xs (pre ++ [x]) best) (k+1)
       rw [visit_step,shortLists,List.length_append,List.length_map]
       split
       · omega
@@ -4740,6 +4742,9 @@ theorem visits_full (xs best : List FractionCenter) (full : best.length = 4) :
   cases xs with
   | nil => rfl
   | cons x xs =>
-    rw [visit_step,slot_spec,if_pos (by simp [full])]
+    rw [visit_step,slot_spec,if_pos (by simp [full]; omega)]
+
+theorem repeated_eight_visits :
+    repairVisits 4 (List.replicate 8 ⟨(1,1),1,by decide⟩) [] [] = 71 := by decide
 
 end Packing
