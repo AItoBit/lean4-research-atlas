@@ -3901,4 +3901,158 @@ theorem index_agreement {ps xs ys zs : List Nat} {cs : List IndexClaim}
   rw [List.toList_toArray] at eq
   exact eq.trans ((certified_spec _ _ _ _).mp b).2.symm
 
+structure ClaimRow where
+  candidates : List Nat
+  claims : List IndexClaim
+  deriving Repr
+
+def certifyRows (ps : List Nat) (rows : List (List Nat)) :=
+  rows.map (fun xs => ClaimRow.mk xs (xs.map (indexClaim ps)))
+
+def sharedFilter (table : Array Nat) (rows : List ClaimRow) :=
+  rows.mapM (fun row => indexedFilter table row.candidates row.claims)
+
+def RowsValid (table : Array Nat) (rows : List ClaimRow) : Prop :=
+  ∀ row ∈ rows, checkClaims table row.candidates row.claims = true
+
+theorem shared_spec (table : Array Nat) (rows : List ClaimRow) (out : List (List Nat)) :
+    sharedFilter table rows = some out ↔ RowsValid table rows ∧
+      out = rows.map (fun row => markBlock table.toList row.candidates) := by
+  induction rows generalizing out with
+  | nil => simp [sharedFilter,RowsValid]
+  | cons row rest ih =>
+    unfold sharedFilter at *
+    rw [List.mapM_cons]
+    cases first : indexedFilter table row.candidates row.claims with
+    | none =>
+      have bad : checkClaims table row.candidates row.claims ≠ true := by
+        intro h
+        rw [indexedFilter,if_pos h] at first
+        contradiction
+      simp [RowsValid,bad]
+    | some ys =>
+      obtain ⟨ok,rfl⟩ := (indexed_spec _ _ _ _).mp first
+      cases tail : rest.mapM (fun r => indexedFilter table r.candidates r.claims) with
+      | none =>
+        have bad : ¬ RowsValid table rest := by
+          intro valid
+          have h := (ih _).mpr ⟨valid,rfl⟩
+          rw [tail] at h
+          contradiction
+        unfold RowsValid at bad
+        simp [RowsValid,ok,bad]
+      | some zs =>
+        obtain ⟨valid,rfl⟩ := (ih zs).mp tail
+        unfold RowsValid at valid
+        simp [RowsValid,ok]
+        exact ⟨fun h => ⟨valid,h.symm⟩,fun h => h.2.symm⟩
+
+theorem shared_reject {table : Array Nat} {rows : List ClaimRow} {row : ClaimRow}
+    (mem : row ∈ rows) (bad : checkClaims table row.candidates row.claims = false) :
+    sharedFilter table rows = none := by
+  cases h : sharedFilter table rows with
+  | none => rfl
+  | some out =>
+    have pass := ((shared_spec _ _ _).mp h).1 row mem
+    rw [bad] at pass
+    contradiction
+
+theorem shared_complete (ps : List Nat) (rows : List (List Nat)) :
+    sharedFilter ps.toArray (certifyRows ps rows) = some (rows.map (markBlock ps)) := by
+  apply (shared_spec _ _ _).mpr
+  constructor
+  · intro row mem
+    obtain ⟨xs,_,rfl⟩ := List.mem_map.mp mem
+    exact claims_complete ps xs
+  · simp [certifyRows,List.map_map,Function.comp_def]
+
+theorem shared_lengths {table : Array Nat} {rows : List ClaimRow} {out : List (List Nat)}
+    (pass : sharedFilter table rows = some out) :
+    out.length = rows.length ∧ ∀ row ∈ rows, row.claims.length = row.candidates.length := by
+  obtain ⟨valid,rfl⟩ := (shared_spec _ _ _).mp pass
+  exact ⟨List.length_map _,fun row mem => claims_length (valid row mem)⟩
+
+theorem shared_append (table : Array Nat) (a b : List ClaimRow)
+    {left right : List (List Nat)} (ha : sharedFilter table a = some left)
+    (hb : sharedFilter table b = some right) :
+    sharedFilter table (a ++ b) = some (left ++ right) := by
+  obtain ⟨va,rfl⟩ := (shared_spec _ _ _).mp ha
+  obtain ⟨vb,rfl⟩ := (shared_spec _ _ _).mp hb
+  apply (shared_spec _ _ _).mpr
+  exact ⟨fun row mem => (List.mem_append.mp mem).elim (va row) (vb row),
+    (List.map_append).symm⟩
+
+theorem shared_flatten {table : Array Nat} {rows : List ClaimRow} {out : List (List Nat)}
+    (pass : sharedFilter table rows = some out) :
+    out.flatten = markBlock table.toList (rows.map ClaimRow.candidates).flatten := by
+  obtain ⟨valid,rfl⟩ := (shared_spec _ _ _).mp pass
+  clear pass valid
+  induction rows with
+  | nil => simp [markBlock_filter]
+  | cons row rest ih =>
+    rw [List.map_cons,List.flatten_cons,List.map_cons,List.flatten_cons,ih]
+    simp only [markBlock_filter,List.filter_append]
+
+theorem drop_extension {ps : List Nat} {x i : Nat}
+    (pass : checkIndex ps.toArray x (.drop i) = true) (extra : List Nat) :
+    checkIndex (ps ++ extra).toArray x (.drop i) = true := by
+  obtain ⟨p,lookup,hit⟩ := (drop_iff _ _ _).mp pass
+  rw [List.getElem?_toArray] at lookup
+  obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp lookup
+  apply (drop_iff _ _ _).mpr
+  exact ⟨p,by rw [List.getElem?_toArray,List.getElem?_append_left lt,lookup],hit⟩
+
+theorem keep_extension {ps : List Nat} {x : Nat}
+    (pass : checkIndex ps.toArray x .keep = true) (extra : List Nat) :
+    checkIndex (ps ++ extra).toArray x .keep = true ↔ survivesBlock extra x = true := by
+  rw [keep_iff,List.toList_toArray,survivesBlock] at pass
+  rw [keep_iff,List.toList_toArray,survivesBlock,List.all_append,pass,Bool.true_and]
+  rfl
+
+theorem claims_extension {ps xs : List Nat} {cs : List IndexClaim}
+    (pass : checkClaims ps.toArray xs cs = true) (extra : List Nat) :
+    checkClaims (ps ++ extra).toArray xs cs = true ↔
+      ∀ x ∈ markBlock ps xs, survivesBlock extra x = true := by
+  rw [markBlock_filter]
+  induction xs generalizing cs with
+  | nil => cases cs <;> simp [checkClaims] at *
+  | cons x xs ih =>
+    cases cs with
+    | nil => contradiction
+    | cons c cs =>
+      rw [checkClaims,Bool.and_eq_true] at pass
+      have bit := index_sound pass.1
+      rw [List.toList_toArray] at bit
+      rw [checkClaims,Bool.and_eq_true,ih pass.2,List.filter_cons,← bit]
+      cases c with
+      | keep => rw [keep_extension pass.1]; simp [keepBit]
+      | drop i => simp [keepBit,drop_extension pass.1 extra]
+
+theorem stable_extension {ps xs : List Nat} {cs : List IndexClaim}
+    (pass : checkClaims ps.toArray xs cs = true) (extra : List Nat)
+    (large : ∀ x ∈ xs, ∀ p ∈ extra, x < p*p) :
+    checkClaims (ps ++ extra).toArray xs cs = true := by
+  apply (claims_extension pass extra).mpr
+  intro x mem
+  rw [markBlock_filter] at mem
+  rw [survivesBlock,List.all_eq_true]
+  exact fun p hp => decide_eq_true (Or.inl (large x (List.mem_filter.mp mem).1 p hp))
+
+theorem shared_extension {ps extra : List Nat} {rows : List ClaimRow}
+    {out : List (List Nat)} (pass : sharedFilter ps.toArray rows = some out)
+    (large : ∀ row ∈ rows, ∀ x ∈ row.candidates, ∀ p ∈ extra, x < p*p) :
+    sharedFilter (ps ++ extra).toArray rows = some out := by
+  obtain ⟨valid,rfl⟩ := (shared_spec _ _ _).mp pass
+  apply (shared_spec _ _ _).mpr
+  have extended : RowsValid (ps ++ extra).toArray rows :=
+    fun row h => stable_extension (valid row h) extra (large row h)
+  refine ⟨extended,List.map_congr_left ?_⟩
+  intro row h
+  have same := (claims_mask (valid row h)).symm.trans (claims_mask (extended row h))
+  rw [← apply_aligned,← apply_aligned,same]
+
+theorem invalidated_keep :
+    indexedFilter #[2] [9] [.keep] = some [9] ∧
+    indexedFilter #[2,3] [9] [.keep] = none := by decide
+
 end Primes

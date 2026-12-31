@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Indexed rejection certificates preserve sieve output | Can several rows share one indexed table? |
+| Primes | Shared indexed tables and certificate stability under extension | Can verification locate the first failing row and candidate? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -177,9 +177,15 @@ The indexedFilter interface uses keep or drop i for each candidate. The index is
 
 A drop claim uses a checked array lookup instead of a list membership scan. Theorem index_agreement proves that both verifiers return the same list whenever both accept against the same block. Preparing the table and locating witnesses still have costs. No timing improvement is claimed.
 
+### Sharing and extending indexed tables
+
+The sharedFilter interface returns a complete ordered list of results only when every row passes. One invalid row rejects the entire batch. Theorem shared_flatten relates concatenated outputs to a single sieve pass on all candidates. Empty rows are permitted.
+
+Appending entries preserves existing drop indices. Theorem claims_extension characterizes when a previously accepted row stays valid. Every survivor must also pass the added divisors. A sufficient condition for an entire batch is that each new divisor has square above every candidate. For example, a keep claim for 9 passes against [2] but fails against [2,3]. Acceptance is relative to the table supplied.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,698 nonblank lines and 481 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,836 nonblank lines and 493 theorem declarations including private lemmas.
 
 ```sh
 lake build
