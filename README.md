@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Positive tightness forces 4k+1 vertices of degree 2k | Can tightness occur for k greater than one? |
+| Graphs | Positive equality classified by five vertices of degree two | How much can be saved at larger deficits? |
 
 ### A first joint project — certified packing search
 
@@ -526,11 +526,19 @@ Let k = floor(n²/4) − m > 0 for a triangle-free graph with n vertices and m e
 
 Every lower-degree vertex must be adjacent to every maximum-degree vertex. Fix a maximum-degree vertex v. All its nonneighbors have maximum degree. A lower-degree vertex would put those nonneighbors inside one independent neighborhood. Yet Extremal.tight_inside gives exactly k edges among them. This proves regularity. The degree sum and balance then determine n and the common degree.
 
-Extremal.strict_edit_saving gives a cut costing at most 3k−1 if either necessary condition fails. In particular Extremal.even_edit_saving applies to every even order with positive deficit. These conditions alone have not been proved sufficient here.
+Extremal.strict_edit_saving gives a cut costing at most 3k−1 if either necessary condition fails. In particular Extremal.even_edit_saving applies to every even order with positive deficit. The classification below further restricts the possible parameters.
+
+### Classification of positive equality
+
+Extremal.positive_tight_iff proves that a triangle-free graph with positive Mantel deficit k has minimum edit cost 3k exactly when it has five vertices and every degree is two. The targets are complete bipartite graphs on the same vertices, allowing empty parts. Extremal.edit_stability supplies the upper bound.
+
+For necessity, choose an edge among the k edges outside a maximum neighborhood. Its endpoints each have degree 2k. They cannot share a neighbor, so at most 2k of their combined incidences go into the neighborhood. At least 2k remain outside. The k outside edges contribute at most k+1 incidences at these endpoints because only their shared edge counts twice. Thus k = 1.
+
+For sufficiency, any partition into parts of sizes a and b has at most twice the smaller part size in crossing edges. If t edges cross, the cost is 5 + ab − 2t. Checking the six possible part sizes gives at least three. Extremal.beyond_one_saving guarantees a cost at most 3k−1 for k ≥ 2.
 
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,631 nonblank lines and 920 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,792 nonblank lines and 934 theorem declarations including private lemmas.
 
 ```sh
 lake build

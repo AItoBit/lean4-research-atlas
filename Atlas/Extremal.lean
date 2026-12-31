@@ -774,4 +774,180 @@ theorem even_edit_saving (sym : SymmetricOn e vs) (free : NoTriangles e vs)
     ∃ s, edges (edits e s) vs + 1 ≤ 3*(peak vs.length - edges e vs) :=
   strict_edit_saving sym free pos (Or.inl (by omega))
 
+theorem degree_perm {xs ys : List Nat} (perm : xs.Perm ys) (g : Graph) (x : Nat) :
+    degree g xs x = degree g ys x := (perm.filter (g x)).length_eq
+
+theorem edges_perm {xs ys : List Nat} (perm : xs.Perm ys) (sym : SymmetricOn e xs) :
+    edges e xs = edges e ys := by
+  induction perm with
+  | nil => rfl
+  | cons x p ih =>
+    rw [edges,edges,degree_perm p,ih]
+    exact fun i hi j hj => sym i (by simp [hi]) j (by simp [hj])
+  | swap x y rest =>
+    simp only [edges,degree_cons]
+    rw [sym y (by simp) x (by simp)]
+    omega
+  | trans p q left right =>
+    exact (left sym).trans (right (fun i hi j hj =>
+      sym i (p.mem_iff.mpr hi) j (p.mem_iff.mpr hj)))
+
+theorem incident_pair_bound (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {x y : Nat} (hx : x ∈ vs) (hy : y ∈ vs) (edge : e x y = true) :
+    degree e vs x + degree e vs y ≤ edges e vs + 1 := by
+  have ne : y ≠ x := by
+    intro eq
+    subst y
+    rw [loopless free hx] at edge
+    contradiction
+  have rest : y ∈ vs.erase x := (List.mem_erase_of_ne ne).mpr hy
+  have perm := (List.perm_cons_erase hx).trans ((List.perm_cons_erase rest).cons x)
+  rw [degree_perm perm,degree_perm perm,edges_perm perm sym]
+  simp only [edges,degree_cons,loopless free hx,loopless free hy,sym y hy x hx,edge,
+    Bool.toNat_true,Bool.toNat_false]
+  omega
+
+theorem split_degree (g : Graph) (xs : List Nat) (p : Nat → Bool) (x : Nat) :
+    degree g (xs.filter p) x + degree g (xs.filter (fun y => !p y)) x = degree g xs x := by
+  induction xs with
+  | nil => rfl
+  | cons y ys ih =>
+    cases h : p y <;> simp [List.filter_cons,h,degree_cons] <;> omega
+
+theorem disjoint_degree (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {x y : Nat} (hx : x ∈ vs) (hy : y ∈ vs) (edge : e x y = true)
+    (xs : List Nat) (sub : xs ⊆ vs) :
+    degree e xs x + degree e xs y ≤ xs.length := by
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons z zs ih =>
+    have hz := sub (List.mem_cons_self (a:=z) (l:=zs))
+    have no := free x hx y hy z hz
+    rw [triangle,edge,sym z hz x hx] at no
+    have tail := ih (fun _ h => sub (List.mem_cons_of_mem _ h))
+    rw [degree_cons,degree_cons,List.length_cons]
+    cases a : e x z <;> cases b : e y z <;> simp [a,b] at no ⊢ <;> omega
+
+theorem positive_edge (pos : 0 < edges e vs) :
+    ∃ x ∈ vs, ∃ y ∈ vs, e x y = true := by
+  apply Classical.byContradiction
+  intro no
+  have zero := independent_edges e vs (by
+    intro x hx y hy
+    cases h : e x y with
+    | false => rfl
+    | true => exact False.elim (no ⟨x,hx,y,hy,h⟩))
+  omega
+
+theorem regular_internal_lower (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {d : Nat} (reg : RegularOn e vs d) {v : Nat} (hv : v ∈ vs)
+    (pos : 0 < edges e (vs.filter (fun y => !e v y))) :
+    d ≤ edges e (vs.filter (fun y => !e v y)) + 1 := by
+  let outside := vs.filter (fun y => !e v y)
+  have sub : outside ⊆ vs := List.filter_sublist.subset
+  have s : SymmetricOn e outside := fun i hi j hj => sym i (sub hi) j (sub hj)
+  have f : NoTriangles e outside := fun i hi j hj k hk =>
+    free i (sub hi) j (sub hj) k (sub hk)
+  obtain ⟨x,hx,y,hy,edge⟩ := positive_edge pos
+  have inner := incident_pair_bound s f hx hy edge
+  have outer := disjoint_degree sym free (sub hx) (sub hy) edge
+    (vs.filter (e v)) (List.filter_sublist.subset)
+  have dx := split_degree e vs (e v) x
+  have dy := split_degree e vs (e v) y
+  rw [reg x (sub hx)] at dx
+  rw [reg y (sub hy)] at dy
+  have size : (vs.filter (e v)).length = d := reg v hv
+  unfold outside at inner
+  omega
+
+theorem tight_only_five (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (tight : TightEdits e vs) (pos : edges e vs < peak vs.length) :
+    peak vs.length - edges e vs = 1 ∧ vs.length = 5 ∧ RegularOn e vs 2 := by
+  obtain ⟨size,reg⟩ := tight_class sym free tight pos
+  obtain ⟨v,hv⟩ := List.exists_mem_of_length_pos (show 0 < vs.length by omega)
+  have maximal : ∀ y ∈ vs, degree e vs y ≤ degree e vs v := by
+    intro y hy
+    rw [reg y hy,reg v hv]; exact Nat.le_refl _
+  have inside := tight_inside sym free tight hv maximal
+  have lower := regular_internal_lower sym free reg hv (by omega)
+  have one : peak vs.length - edges e vs = 1 := by omega
+  rw [one] at reg
+  exact ⟨one,by omega,reg⟩
+
+theorem beyond_one_saving (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (large : 2 ≤ peak vs.length - edges e vs) :
+    ∃ s, edges (edits e s) vs + 1 ≤ 3*(peak vs.length - edges e vs) := by
+  apply Classical.byContradiction
+  intro no
+  have tight : TightEdits e vs := by
+    intro s
+    have h : ¬ edges (edits e s) vs + 1 ≤ 3*(peak vs.length - edges e vs) :=
+      fun le => no ⟨s,le⟩
+    omega
+  have eq := (tight_only_five sym free tight (by omega)).1
+  omega
+
+def crossing (g : Graph) (s : Nat → Bool) : Graph :=
+  fun i j => cutGraph s i j && g i j
+
+theorem crossing_split (g : Graph) (s : Nat → Bool) (xs : List Nat) :
+    edges g xs = edges (internal g s) xs + edges (crossing g s) xs := by
+  let empty : Graph := fun _ _ => false
+  have zero := independent_edges empty xs (fun _ _ _ _ => rfl)
+  rw [← Nat.add_zero (edges g xs),← zero]
+  apply edge_identity
+  intro i j
+  unfold empty internal crossing
+  cases cutGraph s i j <;> cases g i j <;> rfl
+
+theorem crossing_capacity (sym : SymmetricOn e vs) (s : Nat → Bool)
+    {d : Nat} (bound : ∀ i ∈ vs, degree e vs i ≤ d)
+    (cov : Cover (crossing e s) vs c) :
+    edges (crossing e s) vs ≤ (vs.filter c).length * d := by
+  have sc : SymmetricOn (crossing e s) vs := by
+    intro i hi j hj
+    unfold crossing cutGraph
+    rw [sym i hi j hj]
+    cases s i <;> cases s j <;> rfl
+  have bc : ∀ i ∈ vs, degree (crossing e s) vs i ≤ d := by
+    intro i hi
+    apply Nat.le_trans _ (bound i hi)
+    unfold degree crossing
+    rw [← List.filter_filter]
+    exact List.length_filter_le _ _
+  have cost := internal_cost sc cov
+  have cap := charge_bound (c:=c) bc vs (fun _ h => h)
+  omega
+
+theorem five_cut_arithmetic (a b t : Nat) (size : a+b = 5)
+    (left : t ≤ a*2) (right : t ≤ b*2) : 2*t+3 ≤ 5+a*b := by
+  have cases : a = 0 ∨ a = 1 ∨ a = 2 ∨ a = 3 ∨ a = 4 ∨ a = 5 := by omega
+  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl <;> omega
+
+theorem five_regular_tight (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (size : vs.length = 5) (reg : RegularOn e vs 2) : TightEdits e vs := by
+  have hs := regular_handshake sym free reg
+  rw [size] at hs
+  have count : edges e vs = 5 := by omega
+  have bound : ∀ i ∈ vs, degree e vs i ≤ 2 := fun i hi => Nat.le_of_eq (reg i hi)
+  intro s
+  have left := crossing_capacity sym s bound (c:=s) (by
+    intro i _ j _ h
+    cases a : s i <;> cases b : s j <;> simp [crossing,cutGraph,a,b] at *)
+  have right := crossing_capacity sym s bound (c:=fun i => !s i) (by
+    intro i _ j _ h
+    cases a : s i <;> cases b : s j <;> simp [crossing,cutGraph,a,b] at *)
+  have cap := five_cut_arithmetic _ _ _ ((split_count s vs).trans size) left right
+  have split := crossing_split e s vs
+  have balance := cut_balance e s vs
+  rw [cut_size] at balance
+  rw [edit_count,size,show peak 5 = 6 by decide]
+  omega
+
+theorem positive_tight_iff (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (pos : edges e vs < peak vs.length) :
+    TightEdits e vs ↔ vs.length = 5 ∧ RegularOn e vs 2 :=
+  ⟨fun tight => (tight_only_five sym free tight pos).2,
+    fun h => five_regular_tight sym free h.1 h.2⟩
+
 end Extremal
