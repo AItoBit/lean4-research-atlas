@@ -2231,16 +2231,16 @@ theorem unchanged_blocks {a b : Nat} {s : Nat → Bool} (same : s 1 = s 2)
   symm
   simpa [switched] using eq
 
-theorem ordinary_center (k : Nat) (s : Nat → Bool)
-    (old : ∀ i ∈ leftBlock k ++ rightBlock k k, s i = naturalSide k i) :
-    degree (edits (subdivided k) s) (leftBlock k ++ rightBlock k k) 0 = k := by
-  let g := edits (subdivided k) s
-  have l := uniform_degree g (leftBlock k) 0 (!s 0) (by
+theorem ordinary_center_general (a b : Nat) (s : Nat → Bool)
+    (old : ∀ i ∈ leftBlock a ++ rightBlock a b, s i = naturalSide a i) :
+    degree (edits (subdivided a) s) (leftBlock a ++ rightBlock a b) 0 = (if s 0 then b else a) := by
+  let g := edits (subdivided a) s
+  have l := uniform_degree g (leftBlock a) 0 (!s 0) (by
     intro i hi
     simp only [g,edits,cutGraph,old i (List.mem_append.mpr (Or.inl hi)),
       naturalSide,subdivided,left_class hi]
     cases s 0 <;> rfl)
-  have r := uniform_degree g (rightBlock k k) 0 (s 0) (by
+  have r := uniform_degree g (rightBlock a b) 0 (s 0) (by
     intro i hi
     simp only [g,edits,cutGraph,old i (List.mem_append.mpr (Or.inr hi)),
       naturalSide,subdivided,right_class hi]
@@ -2249,6 +2249,11 @@ theorem ordinary_center (k : Nat) (s : Nat → Bool)
   unfold degree at *
   rw [List.filter_append,List.length_append,l,r]
   cases s 0 <;> simp [leftBlock,rightBlock]
+
+theorem ordinary_center (k : Nat) (s : Nat → Bool)
+    (old : ∀ i ∈ leftBlock k ++ rightBlock k k, s i = naturalSide k i) :
+    degree (edits (subdivided k) s) (leftBlock k ++ rightBlock k k) 0 = k := by
+  simpa using ordinary_center_general k k s old
 
 theorem center_endpoints (k : Nat) (s : Nat → Bool)
     (same : s 1 = s 2) (one : switchCount k k s = 1) :
@@ -2263,10 +2268,10 @@ theorem center_endpoints (k : Nat) (s : Nat → Bool)
 def endpointRunner (k : Nat) (side : Bool) (i : Nat) :=
   if i = 0 then !side else if endpointSide i then side else naturalSide k i
 
-theorem runner_on_blocks {k i : Nat} (side : Bool)
-    (hi : i ∈ leftBlock k ++ rightBlock k k) :
+theorem runner_on_blocks {k b i : Nat} (side : Bool)
+    (hi : i ∈ leftBlock k ++ rightBlock k b) :
     endpointRunner k side i = naturalSide k i := by
-  have mem : i ∈ core k k := List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hi)
+  have mem : i ∈ core k b := List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hi)
   simp [endpointRunner,Nat.ne_of_gt (core_positive mem),block_not_endpoint hi]
 
 theorem runner_attains {k : Nat} (big : 2 ≤ k) (side : Bool) :
@@ -2324,5 +2329,152 @@ theorem runner_distinct {k : Nat} (pos : 0 < k) :
   rw [cutGraph,cutGraph,runner_on_blocks _ mem,runner_on_blocks _ mem] at eq
   change (false != naturalSide k 3) = (true != naturalSide k 3) at eq
   cases h : naturalSide k 3 <;> simp [h] at eq
+
+def longPlacement (a b : Nat) := placeZero a (decide (a < b))
+def shortMove (a b : Nat) := endpointRunner a (decide (a < b))
+
+theorem long_score (a b : Nat) : scoreSplit a b (longPlacement a b) = max a b + 2 := by
+  rw [longPlacement,score_exact,aligned_cost _ _ _ (place_agrees _ _ _)]
+  change (if decide (a < b) = true then b else a) + 2 = _
+  simp only [decide_eq_true_eq]
+  split <;> omega
+
+theorem short_score (a b : Nat) :
+    scoreSplit a b (shortMove a b) = a+b+min a b := by
+  let s := shortMove a b
+  have same : s 1 = s 2 := rfl
+  have old : ∀ i ∈ leftBlock a ++ rightBlock a b, s i = naturalSide a i :=
+    fun _ hi => runner_on_blocks _ hi
+  have empty : (leftBlock a ++ rightBlock a b).filter (switched a s) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro i hi
+    simp [switched,old i hi]
+  have one : switchCount a b s = 1 := by rw [endpoint_switches same,empty]; rfl
+  have center : centerCost a b s = min a b := by
+    unfold centerCost core
+    rw [degree_cons,degree_cons,ordinary_center_general a b s old]
+    simp only [edits,cutGraph,show subdivided a 0 1 = true by rfl,
+      show subdivided a 0 2 = true by rfl,← same,
+      show s 0 = !decide (a < b) by rfl,show s 1 = decide (a < b) by rfl]
+    by_cases h : a < b <;> simp [h,Bool.toNat] <;> omega
+  have penalty : splitPenalty s = 0 := by simp [splitPenalty,cutGraph,same]
+  change scoreSplit a b s = _
+  unfold scoreSplit
+  dsimp only
+  rw [one,center,penalty,Nat.one_mul]
+  omega
+
+theorem thin_normalize {a b : Nat} (thin : min a b = 1) (ne : a ≠ b)
+    (s : Nat → Bool) (diff : ¬ agreesCore a b s)
+    (cost : scoreSplit a b s = max a b + 2) :
+    ∃ t, SameCut (List.range (3+a+b)) s t ∧ switchCount a b t = 1 ∧
+      centerCost a b t + splitPenalty t = 1 := by
+  have no : ¬ (switchCount a b s = 0 ∨ switchCount a b s = a+b+2) :=
+    fun h => diff (switch_zero_agrees h)
+  have size := opposite_switches a b s
+  have shape : switchCount a b s = 1 ∨ switchCount a b (opposite s) = 1 := by
+    by_cases h : 2 ≤ switchCount a b s ∧ switchCount a b s ≤ a+b
+    · have low := multiple_switch_cost h.1 h.2
+      rw [score_exact] at cost
+      omega
+    · omega
+  have normalized : ∃ t, SameCut (List.range (3+a+b)) s t ∧ switchCount a b t = 1 := by
+    rcases shape with l | r
+    · exact ⟨s,fun _ _ _ _ => rfl,l⟩
+    · exact ⟨opposite s,opposite_cut _ _,r⟩
+  obtain ⟨t,eq,one⟩ := normalized
+  refine ⟨t,eq,one,?_⟩
+  rw [score_exact,same_cost eq] at cost
+  have formula := subdivision_formula a b t
+  rw [single_switch_product (Or.inl one)] at formula
+  omega
+
+theorem thin_moved_shape {a b : Nat} (thin : min a b = 1) (ne : a ≠ b)
+    {t : Nat → Bool} (one : switchCount a b t = 1)
+    (extra : centerCost a b t + splitPenalty t = 1) :
+    ∀ i ∈ List.range (3+a+b), t i = shortMove a b i := by
+  have same : t 1 = t 2 := by
+    unfold splitPenalty cutGraph at extra
+    cases x : t 1 <;> cases y : t 2 <;> simp [x,y,Bool.toNat] at extra ⊢ <;> omega
+  have old := unchanged_blocks same one
+  have center : centerCost a b t = 1 := by simpa [splitPenalty,cutGraph,same] using extra
+  unfold centerCost core at center
+  rw [degree_cons,degree_cons,ordinary_center_general a b t old] at center
+  simp only [edits,cutGraph,show subdivided a 0 1 = true by rfl,
+    show subdivided a 0 2 = true by rfl,← same] at center
+  have forced : t 0 = !decide (a < b) ∧ t 1 = decide (a < b) := by
+    cases x : t 0 <;> cases y : t 1 <;> simp [x,y,Bool.toNat] at center ⊢ <;> omega
+  intro i hi
+  rw [block_range] at hi
+  simp only [List.mem_cons] at hi
+  rcases hi with rfl | rfl | rfl | mem
+  · exact forced.1
+  · exact forced.2
+  · exact same.symm.trans forced.2
+  · exact (old _ mem).trans (runner_on_blocks _ mem).symm
+
+theorem aligned_runner_unique {a b : Nat} (ne : a ≠ b) {s : Nat → Bool}
+    (h : agreesCore a b s) (cost : scoreSplit a b s = max a b + 2) :
+    SameCut (List.range (3+a+b)) s (longPlacement a b) := by
+  rw [score_exact,aligned_cost _ _ _ h] at cost
+  apply same_extension h (place_agrees _ _ _)
+  change (s 1 != s 0) = (true != decide (a < b))
+  by_cases eq : s 0 = s 1
+  · rw [if_pos eq] at cost
+    rw [eq,decide_eq_true (show a < b by omega)]
+    simp
+  · rw [if_neg eq] at cost
+    rw [decide_eq_false (show ¬ a < b by omega)]
+    simp [Ne.symm eq]
+
+theorem short_tie_iff {a b : Nat} :
+    scoreSplit a b (shortMove a b) = max a b + 2 ↔ min a b = 1 := by
+  rw [short_score]
+  omega
+
+theorem unequal_runner_class {a b : Nat} (ha : 0 < a) (hb : 0 < b) (ne : a ≠ b)
+    (s : Nat → Bool) :
+    scoreSplit a b s = max a b + 2 ↔
+      SameCut (List.range (3+a+b)) s (longPlacement a b) ∨
+      (min a b = 1 ∧ SameCut (List.range (3+a+b)) s (shortMove a b)) := by
+  constructor
+  · intro cost
+    by_cases h : agreesCore a b s
+    · exact Or.inl (aligned_runner_unique ne h cost)
+    have thin : min a b = 1 := by
+      have low := changed_split_lower ha hb h
+      rw [score_exact] at cost
+      omega
+    obtain ⟨t,eq,one,extra⟩ := thin_normalize thin ne s h cost
+    have forced := thin_moved_shape thin ne one extra
+    refine Or.inr ⟨thin,?_⟩
+    intro i hi j hj
+    rw [eq i hi j hj,cutGraph,forced i hi,forced j hj]
+    rfl
+  · rintro (eq | ⟨thin,eq⟩)
+    · rw [score_exact,same_cost eq,← score_exact,long_score]
+    · rw [score_exact,same_cost eq,← score_exact]
+      exact (short_tie_iff (a:=a) (b:=b)).mpr thin
+
+theorem runner_types_distinct (a b : Nat) :
+    ¬ SameCut (List.range (3+a+b)) (longPlacement a b) (shortMove a b) := by
+  intro same
+  have eq := same 1 (List.mem_range.mpr (by omega)) 2 (List.mem_range.mpr (by omega))
+  change (true != false) = (decide (a < b) != decide (a < b)) at eq
+  simp at eq
+
+theorem unequal_runner_unique_iff {a b : Nat} (ha : 0 < a) (hb : 0 < b) (ne : a ≠ b) :
+    (∀ s, scoreSplit a b s = max a b + 2 →
+      SameCut (List.range (3+a+b)) s (longPlacement a b)) ↔ 2 ≤ min a b := by
+  constructor
+  · intro all
+    by_cases thin : min a b = 1
+    · have eq := all _ ((short_tie_iff (a:=a) (b:=b)).mpr thin)
+      exact False.elim (runner_types_distinct a b (fun i hi j hj => (eq i hi j hj).symm))
+    · omega
+  · intro big s cost
+    rcases (unequal_runner_class ha hb ne s).mp cost with eq | ⟨thin,_⟩
+    · exact eq
+    · omega
 
 end Extremal

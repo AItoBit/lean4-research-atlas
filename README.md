@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Exactly two second-cost cuts for balanced subdivisions of order at least seven | What changes when the smaller part has size two? |
+| Graphs | Second-cost cuts classified for all unequal parts of size at least two | How many cuts realize the second cost on the five-cycle? |
 
 ### A first joint project — certified packing search
 
@@ -615,9 +615,25 @@ open Extremal
     scoreSplit k k (fun i => n.testBit i) == 3*k).length
 ```
 
+### Second-cost cuts for unequal parts
+
+For unequal positive a,b the second cost is max(a,b)+2. Keeping the original split and placing the new vertex on the smaller side attains this value. A second construction moves the endpoint from the larger part to the smaller part and places the new vertex opposite both endpoints. Its cost is a+b+min(a,b), so it ties exactly when min(a,b)=1.
+
+Extremal.unequal_runner_class proves these are all possibilities. Extremal.runner_types_distinct distinguishes the two cuts by whether the old endpoints are separated. Therefore the second cost is attained by two cuts if the smaller original part has two vertices and by one cut if it has at least three. Side names are ignored. Enumeration confirmed the count on all 20 unequal ordered pairs with 1 ≤ a,b ≤ 5.
+
+```lean
+import Atlas.Extremal
+open Extremal
+def runnerNumber (a b : Nat) :=
+  ((List.range (2^(2+a+b))).filter fun n =>
+    scoreSplit a b (fun i => n.testBit i) == max a b + 2).length
+#eval (List.range' 1 5).all fun a => (List.range' 1 5).all fun b =>
+  a == b || runnerNumber a b == (if min a b == 1 then 2 else 1)
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,027 nonblank lines and 1,047 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,168 nonblank lines and 1,057 theorem declarations including private lemmas.
 
 ```sh
 lake build
