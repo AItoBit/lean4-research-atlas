@@ -3174,6 +3174,100 @@ theorem tracks_size {α : Type} [DecidableEq α] {label : Point → α}
     · exact perm.length_eq.symm
   · exact perm.length_eq
 
+structure SizedLabels (α : Type) where
+  items : List α
+  size : Nat
+  exactSize : size = items.length
+
+def measureLabels {α : Type} (xs : List α) : SizedLabels α :=
+  ⟨xs,xs.length,rfl⟩
+
+theorem sized_ext {α : Type} {a b : SizedLabels α} (e : a.items = b.items) : a = b := by
+  cases a with
+  | mk xs m hm =>
+    cases b with
+    | mk ys n hn =>
+      change xs = ys at e
+      subst ys
+      subst m
+      subst n
+      rfl
+
+theorem measure_items {α : Type} (s : SizedLabels α) : measureLabels s.items = s :=
+  sized_ext rfl
+
+def rememberLabel {α : Type} [DecidableEq α] (a : α) (s : SizedLabels α) : SizedLabels α :=
+  if a ∈ s.items then s
+  else ⟨a :: s.items,s.size+1,by rw [List.length_cons,s.exactSize]⟩
+
+theorem remember_items {α : Type} [DecidableEq α] (a : α) (s : SizedLabels α) :
+    (rememberLabel a s).items = if a ∈ s.items then s.items else a :: s.items := by
+  unfold rememberLabel
+  split <;> rfl
+
+theorem remember_size {α : Type} [DecidableEq α] (a : α) (s : SizedLabels α) :
+    (rememberLabel a s).size = s.size + (if a ∈ s.items then 0 else 1) := by
+  unfold rememberLabel
+  split <;> rfl
+
+theorem remember_twice {α : Type} [DecidableEq α] (a : α) (s : SizedLabels α) :
+    rememberLabel a (rememberLabel a s) = rememberLabel a s := by
+  have mem : a ∈ (rememberLabel a s).items := by
+    rw [remember_items]
+    split <;> simp_all
+  exact if_pos mem
+
+def rememberRow {α : Type} [DecidableEq α] (label : Point → α) :
+    List Point → SizedLabels α → SizedLabels α
+  | [], s => s
+  | p :: ps, s => rememberRow label ps (rememberLabel (label p) s)
+
+theorem rememberRow_items {α : Type} [DecidableEq α] (label : Point → α)
+    (xs : List Point) (s : SizedLabels α) :
+    (rememberRow label xs s).items = addLabels label xs s.items := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons p xs ih => rw [rememberRow,ih,remember_items,addLabels]
+
+theorem rememberRow_size {α : Type} [DecidableEq α] (label : Point → α)
+    (xs : List Point) (s : SizedLabels α) :
+    s.size ≤ (rememberRow label xs s).size ∧
+      (rememberRow label xs s).size ≤ s.size + xs.length := by
+  induction xs generalizing s with
+  | nil => exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  | cons p xs ih =>
+    have step := ih (rememberLabel (label p) s)
+    rw [remember_size] at step
+    rw [rememberRow,List.length_cons]
+    split at step <;> omega
+
+theorem rememberRow_append {α : Type} [DecidableEq α] (label : Point → α)
+    (xs ys : List Point) (s : SizedLabels α) :
+    rememberRow label (xs ++ ys) s = rememberRow label ys (rememberRow label xs s) := by
+  induction xs generalizing s with
+  | nil => rfl
+  | cons p xs ih => rw [List.cons_append,rememberRow,rememberRow,ih]
+
+theorem rememberRow_measure {α : Type} [DecidableEq α] (label : Point → α)
+    (xs : List Point) (seen : List α) :
+    rememberRow label xs (measureLabels seen) = measureLabels (addLabels label xs seen) :=
+  sized_ext (rememberRow_items label xs (measureLabels seen))
+
+def sizedSearch {α : Type} [DecidableEq α] (label : Point → α) :
+    Domains → Domains → SizedLabels α → Nat → Nat → Option Domains × Nat
+  | [], rev, seen, chosenSize, _ =>
+    (if seen.size < chosenSize then some rev.reverse else none,1)
+  | xs :: todo, rev, seen, chosenSize, remaining =>
+    if chosenSize + remaining ≤ seen.size then (none,1)
+    else
+      let left := sizedSearch label todo rev seen chosenSize (remaining-1)
+      match left.1 with
+      | some rows => (some rows,left.2+1)
+      | none =>
+        let right := sizedSearch label todo (xs :: rev) (rememberRow label xs seen)
+          (chosenSize+1) (remaining-1)
+        (right.1,left.2+right.2+1)
+
 def deltaSearch {α : Type} [DecidableEq α] (label : Point → α) :
     Domains → Domains → List α → Nat → Nat → Option Domains × Nat
   | [], rev, seen, chosenSize, _ =>
@@ -3204,8 +3298,25 @@ theorem delta_exact {α : Type} [DecidableEq α] (label : Point → α)
     rw [deltaSearch,branchSearch,tracks_size h]
     simp only [List.length_cons,Nat.add_sub_cancel,left,right]
 
+theorem sized_matches_delta {α : Type} [DecidableEq α] (label : Point → α)
+    (todo rev : Domains) (s : SizedLabels α) (chosenSize remaining : Nat) :
+    sizedSearch label todo rev s chosenSize remaining =
+      deltaSearch label todo rev s.items chosenSize remaining := by
+  induction todo generalizing rev s chosenSize remaining with
+  | nil => simp [sizedSearch,deltaSearch,s.exactSize]
+  | cons xs todo ih =>
+    rw [sizedSearch,deltaSearch,s.exactSize]
+    simp only [ih,rememberRow_items]
+
+def countedSearch {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :=
+  sizedSearch label ds [] (measureLabels []) 0 ds.length
+
 def incrementalSearch {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :=
   deltaSearch label ds [] [] 0 ds.length
+
+theorem counted_eq {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
+    countedSearch label ds = incrementalSearch label ds :=
+  sized_matches_delta label ds [] (measureLabels []) 0 ds.length
 
 theorem incremental_eq {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
     incrementalSearch label ds = branchSearch label ds [] :=

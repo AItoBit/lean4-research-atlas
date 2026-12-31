@@ -487,9 +487,34 @@ def timeDelta (n : Nat) : IO Unit := do
 #eval [10,12,14].forM timeDelta
 ```
 
+### Testing a stored size field
+
+Packing.SizedLabels carries a proof that its size matches the list length. Packing.sized_matches_delta proves the two traversals agree for arbitrary initial rows, stored labels and counters. Packing.counted_eq specializes this to the public entry points.
+
+In four alternating local interpreter trials on 16 singleton rows, both methods visited 131,071 nodes. Median times were 63.5 ms for incrementalSearch and 71.1 ms for countedSearch. The latter was faster once. The sample is small and the default remains incrementalSearch. The script prints input size, nodes, baseline nanoseconds and counted nanoseconds.
+
+```lean
+import Atlas.Packing
+open Packing
+@[noinline] def timedSearch (f : Domains → Option Domains × Nat) (ds : Domains) : IO (Nat × (Option Domains × Nat)) := do
+  let start ← IO.monoNanosNow
+  let a := f ds
+  let stop ← IO.monoNanosNow
+  return (stop-start,a)
+def compareSizes (n : Nat) (rev : Bool) : IO Unit := do
+  let ds := (seatLine n).map (fun p => [p])
+  let old := incrementalSearch id
+  let new := countedSearch id
+  let a ← timedSearch (if rev then new else old) ds
+  let b ← timedSearch (if rev then old else new) ds
+  unless a.2 == b.2 do throw (IO.userError "mismatch")
+  IO.println (toString [n,a.2.2,if rev then b.1 else a.1,if rev then a.1 else b.1])
+#eval [false,true,false,true].forM (compareSizes 16)
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,326 nonblank lines and 890 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,420 nonblank lines and 901 theorem declarations including private lemmas.
 
 ```sh
 lake build
