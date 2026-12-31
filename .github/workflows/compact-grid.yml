@@ -1,0 +1,23 @@
+name: Check compact grid
+on:
+  push:
+    branches: [research/compact-grid]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y elan
+          lake build
+          ! grep -nwE 'sorry|admit|axiom' Atlas.lean Atlas/*.lean
+          grep -h '[^[:space:]]' Atlas.lean Atlas/*.lean | wc -l
+          echo 'import Atlas' > Check.lean
+          awk '/^theorem /{print "#print axioms Packing."$2}' Atlas/Packing.lean >> Check.lean
+          lake env lean Check.lean
