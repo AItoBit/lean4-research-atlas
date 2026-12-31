@@ -10149,11 +10149,26 @@ theorem class_denominator_test (m n r s t : Nat) (hm : 0 < m) (hn : 0 < n) :
     ← Nat.dvd_add_iff_left (Nat.dvd_mul_right d (t*z)),two_denominator_test m n _ hm hn]
   have e : t*(r*s*(k*(2*m*n))) = k*(t*(r*s)*(2*m*n)) := by ac_rfl
   rw [e]
-  exact Nat.mul_dvd_mul_iff_left hk
+  unfold d
+  constructor
+  · rintro ⟨v,hv⟩
+    rw [Nat.mul_assoc k (m+n)] at hv
+    exact ⟨v,Nat.eq_of_mul_eq_mul_left hk hv⟩
+  · rintro ⟨v,hv⟩
+    exact ⟨v,by rw [hv,Nat.mul_assoc]⟩
 
 theorem class_integrality (m n r s : Nat) (hm : 0 < m) (hn : 0 < n) :
     (exactMean (twoClasses m n r s)).2 = 1 ↔ pairDen m n ∣ r*s := by
   simpa [two_denominator m n hm hn] using class_denominator_test m n r s 1 hm hn
+
+theorem class_denominator (m n r s : Nat) (hm : 0 < m) (hn : 0 < n) (h : 0 < r*s) :
+    (exactMean (twoClasses m n r s)).2 = pairDen m n / Nat.gcd (r*s) (pairDen m n) := by
+  have pos : ∀ a ∈ [m,n], 0 < a := by simp [hm,hn]
+  have same (t : Nat) : (exactMean (twoClasses m n r s)).2 ∣ t ↔
+      (exactMean (replicateProfile (r*s) [m,n])).2 ∣ t :=
+    (class_denominator_test m n r s t hm hn).trans (replicate_denominator _ pos _ h t).symm
+  have eq := Nat.dvd_antisymm ((same _).mpr (Nat.dvd_refl _)) ((same _).mp (Nat.dvd_refl _))
+  rw [eq,replication_formula _ pos _ h,two_denominator m n hm hn]
 
 theorem cross_cancellation :
     (exactMean [2,3]).2 = 5 ∧
