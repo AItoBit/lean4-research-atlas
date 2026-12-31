@@ -300,9 +300,25 @@ open Packing
 #eval (cachedDomains 6).2.size
 ```
 
+### Recognizing translated queries
+
+Packing.transform_count proves invariance under distance-preserving maps after boundary filtering. Moving centers inside a fixed square can violate its boundary conditions. Here the entire residual problem moves together. Packing.normalize_iff characterizes equality of normalized keys by translation with both list orders preserved. Packing.shifted_repeat proves the second query leaves the table unchanged.
+
+In a side 11 experiment, translating by (100, -100) returned 32,572,756 twice. The ordinary table grew from 1,968 to 3,936 entries. Normalizing the incoming queries kept 1,968 entries. This test measures reuse across queries only. Recursive branches still use the original domain solver.
+
+```lean
+import Atlas.Packing
+open Packing
+#eval [runDomains, normalizedRun].map fun solve =>
+  let ds := initialDomains 5
+  let a := solve ds ∅
+  let b := solve (shiftDomains (100,-100) ds) a.2
+  [a.1,b.1,a.2.size,b.2.size]
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,486 nonblank lines and 649 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,600 nonblank lines and 664 theorem declarations including private lemmas.
 
 ```sh
 lake build

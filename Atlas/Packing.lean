@@ -1207,4 +1207,140 @@ theorem series_append (xs ys : List Nat) (t : DomainTable) :
   | nil => simp [countSeries]
   | cons n ns ih => simp only [List.cons_append,countSeries,ih]
 
+def transformDomains (f : Point → Point) (ds : Domains) : Domains :=
+  ds.map (List.map f)
+
+def preservesDistance (f : Point → Point) : Prop :=
+  ∀ p q, sqDist (f p) (f q) = sqDist p q
+
+theorem transform_restrict {f : Point → Point} (hf : preservesDistance f)
+    (p : Point) (ds : Domains) :
+    restrictAfter (f p) (transformDomains f ds) =
+      transformDomains f (restrictAfter p ds) := by
+  unfold preservesDistance at hf
+  unfold transformDomains restrictAfter
+  rw [List.map_map,List.map_map]
+  apply List.map_congr_left
+  intro xs _
+  simp only [Function.comp_apply,List.filter_map,Function.comp_def,hf]
+
+theorem transform_count {f : Point → Point} (hf : preservesDistance f) (ds : Domains) :
+    domainCount (transformDomains f ds) = domainCount ds := by
+  cases ds with
+  | nil => rfl
+  | cons xs rest =>
+    change domainCount (xs.map f :: transformDomains f rest) = _
+    rw [domainCount,domainCount,weight_map]
+    apply weight_congr
+    intro p _
+    rw [transform_restrict hf,transform_count hf (restrictAfter p rest)]
+termination_by ds.length
+decreasing_by simp_all [restrictAfter]
+
+theorem swap_distance : preservesDistance Prod.swap := by
+  intro p q
+  exact Int.add_comm _ _
+
+theorem reflect_distance : preservesDistance (fun p => (-p.1,p.2)) := by
+  intro p q
+  simp only [sqDist]
+  rw [show -p.1 - -q.1 = -(p.1-q.1) by omega]
+  simp [Int.pow_succ,Int.neg_mul_neg]
+
+def shiftDomains (d : Point) := transformDomains (translate d)
+
+theorem shift_count (d : Point) (ds : Domains) :
+    domainCount (shiftDomains d ds) = domainCount ds :=
+  transform_count (translate_dist d) ds
+
+theorem shift_zero (ds : Domains) : shiftDomains (0,0) ds = ds := by
+  have e : translate (0,0) = id := by funext p; simp [translate]
+  simp [shiftDomains,transformDomains,e]
+
+theorem shift_add (a b : Point) (ds : Domains) :
+    shiftDomains b (shiftDomains a ds) = shiftDomains (a.1+b.1,a.2+b.2) ds := by
+  unfold shiftDomains transformDomains
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro xs _
+  simp only [Function.comp_apply,List.map_map]
+  apply List.map_congr_left
+  intro p _
+  simp [translate,Int.add_assoc]
+
+def anchor : Domains → Option Point
+  | [] => none
+  | [] :: ds => anchor ds
+  | (p :: _) :: _ => some p
+
+theorem anchor_shift (d : Point) (ds : Domains) :
+    anchor (shiftDomains d ds) = (anchor ds).map (translate d) := by
+  induction ds with
+  | nil => rfl
+  | cons xs rest ih =>
+    cases xs with
+    | nil => exact ih
+    | cons => rfl
+
+theorem no_anchor (ds : Domains) (h : anchor ds = none) (d : Point) :
+    shiftDomains d ds = ds := by
+  induction ds with
+  | nil => rfl
+  | cons xs rest ih =>
+    cases xs with
+    | nil => exact congrArg (List.cons []) (ih h)
+    | cons => simp [anchor] at h
+
+def offset (ds : Domains) : Point :=
+  match anchor ds with
+  | none => (0,0)
+  | some p => (-p.1,-p.2)
+
+def normalizeDomains (ds : Domains) := shiftDomains (offset ds) ds
+
+theorem normalize_shift (d : Point) (ds : Domains) :
+    normalizeDomains (shiftDomains d ds) = normalizeDomains ds := by
+  by_cases h : anchor ds = none
+  · rw [no_anchor ds h]
+  unfold normalizeDomains offset
+  rw [anchor_shift,shift_add]
+  cases eq : anchor ds with
+  | none => contradiction
+  | some p =>
+    simp only [Option.map_some,translate]
+    congr 1
+    exact Prod.ext (by dsimp [translate]; omega) (by dsimp [translate]; omega)
+
+theorem normalize_twice (ds : Domains) :
+    normalizeDomains (normalizeDomains ds) = normalizeDomains ds :=
+  normalize_shift _ _
+
+theorem recover_shift (ds : Domains) :
+    shiftDomains (-(offset ds).1,-(offset ds).2) (normalizeDomains ds) = ds := by
+  unfold normalizeDomains
+  rw [shift_add]
+  rw [show ((offset ds).1 + -(offset ds).1,(offset ds).2 + -(offset ds).2) = ((0,0) : Point) by exact Prod.ext (by dsimp; omega) (by dsimp; omega),shift_zero]
+
+theorem normalize_iff (ds es : Domains) :
+    normalizeDomains ds = normalizeDomains es ↔ ∃ d, shiftDomains d ds = es := by
+  constructor
+  · intro eq
+    have r := recover_shift es
+    rw [← eq,normalizeDomains,shift_add] at r
+    exact ⟨_,r⟩
+  · rintro ⟨d,rfl⟩
+    exact (normalize_shift _ _).symm
+
+def normalizedRun (ds : Domains) := runDomains (normalizeDomains ds)
+
+theorem normalized_correct (ds : Domains) {t : DomainTable} (ht : consistent t) :
+    (normalizedRun ds t).1 = domainCount ds ∧ consistent (normalizedRun ds t).2 := by
+  obtain ⟨value,next⟩ := runDomains_correct (normalizeDomains ds) ht
+  exact ⟨value.trans (shift_count _ _),next⟩
+
+theorem shifted_repeat (ds : Domains) (d : Point) (t : DomainTable) :
+    normalizedRun (shiftDomains d ds) (normalizedRun ds t).2 = normalizedRun ds t := by
+  unfold normalizedRun
+  rw [normalize_shift,runDomains_repeat]
+
 end Packing
