@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Pentagon cost distribution and mean edit cost for every graph | Determine the variance over Boolean assignments. |
+| Graphs | Exact first and second centered moments of the edit cost | Determine how triangles affect the third moment. |
 
 ### A first joint project — certified packing search
 
@@ -637,9 +637,15 @@ For the five-cycle, fixing the first vertex removes the symmetry of swapping sid
 
 For any graph on n distinct vertices, pair the two choices for the first vertex while holding the others fixed. Every incident pair disagrees with the target cut exactly once across those choices. The remaining costs appear twice. Induction gives an average of n(n−1)/4 over all assignments, including constant ones. Lean proves the denominator-free identity in `mean_cost` and the arithmetic conversion in `pair_formula`.
 
+### Why the variance is independent of the graph
+
+Write m for the number of vertex pairs and C for the number of edits. The theorem `variance_cost` sums (2C − m)² over all Boolean assignments and obtains 2ⁿm. Since the mean is m/2, the variance is m/4 = n(n−1)/8. The two sides may be empty individually.
+
+The proof pairs assignments at the first vertex. Their deviations are A+B and A−B, where A comes from the remaining graph and B is a signed row sum. The mixed terms cancel. The same pairing within the row shows that its mean square equals its length. This avoids assuming mutual independence of the edit indicators, which can fail around a triangle.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,258 nonblank lines and 1,066 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,351 nonblank lines and 1,074 theorem declarations including private lemmas.
 
 ```sh
 lake build

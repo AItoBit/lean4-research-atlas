@@ -2580,4 +2580,108 @@ theorem mean_cost (g : Graph) (vs : List Nat) (h : vs.Nodup) :
     simp only [Nat.mul_add]
     omega
 
+def energy (a : Int) : Nat := (a*a).toNat
+
+theorem energy_pair (a b : Int) :
+    energy (a+b) + energy (a-b) = energy a + energy a + (energy b + energy b) := by
+  have pos (z : Int) : 0 ≤ z*z := by
+    by_cases h : 0 ≤ z
+    · exact Int.mul_nonneg h h
+    · have hp : 0 ≤ -z := by omega
+      simpa only [Int.neg_mul,Int.mul_neg,Int.neg_neg] using Int.mul_nonneg hp hp
+  have eq : (a+b)*(a+b) + (a-b)*(a-b) = a*a + a*a + (b*b + b*b) := by
+    simp only [Int.add_mul,Int.mul_add,Int.sub_mul,Int.mul_sub]
+    omega
+  unfold energy
+  have := pos (a+b)
+  have := pos (a-b)
+  have := pos a
+  have := pos b
+  omega
+
+def signedRow (f s : Nat → Bool) : List Nat → Int
+  | [] => 0
+  | y::ys => (if f y = s y then -1 else 1) + signedRow f s ys
+
+theorem row_ignore (f s : Nat → Bool) (x : Nat) (b : Bool) (xs : List Nat)
+    (out : x ∉ xs) : signedRow f (paint x b s) xs = signedRow f s xs := by
+  induction xs with
+  | nil => rfl
+  | cons y ys ih =>
+    simp only [List.mem_cons,not_or] at out
+    rw [signedRow,signedRow,ih out.2]
+    simp [paint,Ne.symm out.1]
+
+theorem row_energy_step (f s : Nat → Bool) (x : Nat) (xs : List Nat) (out : x ∉ xs) :
+    energy (signedRow f (paint x false s) (x::xs)) +
+    energy (signedRow f (paint x true s) (x::xs)) =
+    2 + (energy (signedRow f s xs) + energy (signedRow f s xs)) := by
+  rw [signedRow,signedRow,row_ignore f s x false xs out,row_ignore f s x true xs out]
+  have e := energy_pair (signedRow f s xs) 1
+  rw [Int.sub_eq_add_neg,Int.add_comm _ (-1),Int.add_comm _ 1] at e
+  have u : energy 1 = 1 := rfl
+  cases h : f x <;> simp [paint] <;> omega
+
+theorem row_energy (f : Nat → Bool) (xs : List Nat) (h : xs.Nodup) :
+    cutTotal (fun s => energy (signedRow f s xs)) xs = 2^xs.length * xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨out,nd⟩ := List.nodup_cons.mp h
+    rw [cutTotal, funext (fun s => row_energy_step f s x xs out),total_add,total_const,
+      total_add,ih nd,List.length_cons,Nat.pow_succ,Nat.mul_two,Nat.add_mul]
+    simp only [Nat.mul_add,Nat.mul_one,Nat.mul_two]
+    omega
+
+theorem row_centered (g : Graph) (s : Nat → Bool) (x : Nat) (xs : List Nat)
+    (out : x ∉ xs) :
+    2 * (degree (edits g (paint x false s)) xs x : Int) - (xs.length : Int) =
+      signedRow (g x) s xs := by
+  induction xs with
+  | nil => rfl
+  | cons y ys ih =>
+    simp only [List.mem_cons,not_or] at out
+    specialize ih out.2
+    rw [degree_cons,List.length_cons,signedRow]
+    have t : 2 * ((edits g (paint x false s) x y).toNat : Int) - 1 =
+        (if g x y = s y then (-1 : Int) else 1) := by
+      cases hg : g x y <;> cases hs : s y <;>
+        simp [edits,cutGraph,paint,Ne.symm out.1,hg,hs]
+    omega
+
+def imbalance (g : Graph) (xs : List Nat) (s : Nat → Bool) : Int :=
+  2 * (edges (edits g s) xs : Int) - (pairCount xs.length : Int)
+
+theorem imbalance_split (g : Graph) (x : Nat) (xs : List Nat) (out : x ∉ xs)
+    (s : Nat → Bool) :
+    imbalance g (x::xs) (paint x false s) = imbalance g xs s + signedRow (g x) s xs ∧
+    imbalance g (x::xs) (paint x true s) = imbalance g xs s - signedRow (g x) s xs := by
+  unfold imbalance
+  rw [edges,edges,paint_outside g s x false xs out,paint_outside g s x true xs out,
+    List.length_cons,pairCount]
+  have := row_centered g s x xs out
+  have := row_pair g s x xs out
+  omega
+
+theorem imbalance_energy_step (g : Graph) (x : Nat) (xs : List Nat) (out : x ∉ xs)
+    (s : Nat → Bool) :
+    energy (imbalance g (x::xs) (paint x false s)) +
+    energy (imbalance g (x::xs) (paint x true s)) =
+    energy (imbalance g xs s) + energy (imbalance g xs s) +
+    (energy (signedRow (g x) s xs) + energy (signedRow (g x) s xs)) := by
+  obtain ⟨a,b⟩ := imbalance_split g x xs out s
+  rw [a,b,energy_pair]
+
+theorem variance_cost (g : Graph) (xs : List Nat) (h : xs.Nodup) :
+    cutTotal (fun s => energy (imbalance g xs s)) xs =
+      2^xs.length * pairCount xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨out,nd⟩ := List.nodup_cons.mp h
+    rw [cutTotal, funext (imbalance_energy_step g x xs out),total_add,total_add,total_add,
+      ih nd,row_energy _ xs nd,List.length_cons,pairCount,Nat.pow_succ,Nat.mul_two,
+      Nat.add_mul,Nat.mul_add]
+    omega
+
 end Extremal
