@@ -2168,4 +2168,141 @@ theorem insufficient_plan : batch 1 [4] ≠ autoBatch [4] := by
   simp [batch,empty,applyPlan,stop,product]
 
 end PerfectPowers
+
+structure Candidates (upper : Nat) (xs : List Nat) : Prop where
+  sorted : xs.Pairwise (· < ·)
+  bounds : ∀ x ∈ xs, 2 ≤ x ∧ x ≤ upper
+  closed : ∀ x ∈ xs, ∀ d, Factor x d → d ∈ xs
+
+def survivors (p : Nat) (xs : List Nat) : List Nat :=
+  xs.filter (fun x => decide (x % p ≠ 0))
+
+theorem initial_candidates (len : Nat) :
+    Candidates (len+1) (List.range' 2 len) := by
+  refine ⟨List.pairwise_lt_range' 1,?_,?_⟩
+  · intro x hx
+    obtain ⟨i,hi,eq⟩ := List.mem_range'.mp hx
+    omega
+  · intro x hx d hd
+    obtain ⟨i,hi,eq⟩ := List.mem_range'.mp hx
+    obtain ⟨lo,lt,_⟩ := hd
+    exact List.mem_range'.mpr ⟨d-2,by omega,by omega⟩
+
+namespace Candidates
+
+variable {upper p : Nat} {xs : List Nat}
+
+theorem head_prime (h : Candidates upper (p :: xs)) : prime p = true := by
+  apply (prime_iff p).mpr
+  refine ⟨(h.bounds p List.mem_cons_self).1,?_⟩
+  rintro ⟨d,hd⟩
+  have lt := hd.2.1
+  rcases List.mem_cons.mp (h.closed p List.mem_cons_self d hd) with eq | mem
+  · omega
+  · have := (List.pairwise_cons.mp h.sorted).1 d mem
+    omega
+
+theorem prune (h : Candidates upper (p :: xs)) :
+    Candidates upper (survivors p xs) := by
+  refine ⟨List.Pairwise.filter _ (List.pairwise_cons.mp h.sorted).2,?_,?_⟩
+  · intro x hx
+    exact h.bounds x (List.mem_cons_of_mem _ (List.mem_filter.mp hx).1)
+  · intro x hx d hd
+    obtain ⟨mem,pass⟩ := List.mem_filter.mp hx
+    have nonzero : x % p ≠ 0 := of_decide_eq_true pass
+    have dx := Nat.dvd_of_mod_eq_zero hd.2.2
+    have notDiv : ¬ p ∣ d := fun dv => nonzero (Nat.mod_eq_zero_of_dvd (Nat.dvd_trans dv dx))
+    have present := h.closed x (List.mem_cons_of_mem _ mem) d hd
+    apply List.mem_filter.mpr
+    refine ⟨?_,decide_eq_true (fun eq => notDiv (Nat.dvd_of_mod_eq_zero eq))⟩
+    exact (List.mem_cons.mp present).resolve_left (fun eq => notDiv (eq ▸ Nat.dvd_refl p))
+
+theorem primes_survive (h : Candidates upper (p :: xs)) :
+    (survivors p xs).filter prime = xs.filter prime := by
+  rw [survivors,List.filter_filter]
+  apply List.filter_congr
+  intro x hx
+  have lo := (h.bounds p List.mem_cons_self).1
+  have lt := (List.pairwise_cons.mp h.sorted).1 x hx
+  cases eq : prime x with
+  | false => rfl
+  | true => simp [noDivisor eq lo lt]
+
+theorem square_stop (h : Candidates upper (p :: xs)) (cut : upper < p*p) :
+    AllPrime (p :: xs) := by
+  intro x hx
+  obtain ⟨lo,hi⟩ := h.bounds x hx
+  apply (prime_iff x).mpr
+  refine ⟨lo,fun comp => ?_⟩
+  obtain ⟨d,fac,sq⟩ := small_factor comp
+  have le : p ≤ d := by
+    rcases List.mem_cons.mp (h.closed x hx d fac) with eq | mem
+    · omega
+    · exact Nat.le_of_lt ((List.pairwise_cons.mp h.sorted).1 d mem)
+  have := Nat.mul_le_mul le le
+  omega
+
+end Candidates
+
+theorem survivors_shorter (p : Nat) (xs : List Nat) :
+    (survivors p xs).length < (p :: xs).length :=
+  Nat.lt_succ_of_le (List.length_filter_le _ _)
+
+def sieve (upper : Nat) : List Nat → List Nat
+  | [] => []
+  | p :: xs =>
+    if upper < p*p then p :: xs
+    else p :: sieve upper (survivors p xs)
+termination_by xs => xs.length
+decreasing_by exact survivors_shorter _ _
+
+theorem sieve_correct {upper : Nat} (xs : List Nat) (h : Candidates upper xs) :
+    sieve upper xs = xs.filter prime := by
+  cases xs with
+  | nil => rw [sieve]; rfl
+  | cons p xs =>
+    rw [sieve]
+    split
+    next cut => exact (List.filter_eq_self.mpr (h.square_stop cut)).symm
+    next =>
+      rw [sieve_correct (survivors p xs) h.prune,h.primes_survive,
+        List.filter_cons,if_pos h.head_prime]
+termination_by xs.length
+decreasing_by
+  have le := survivors_shorter p xs
+  subst_vars
+  exact le
+
+def sievedPlan (len : Nat) := sieve (len+1) (List.range' 2 len)
+
+theorem sievedPlan_eq (len : Nat) : sievedPlan len = primeSchedule 2 len := by
+  rw [sievedPlan,sieve_correct _ (initial_candidates len),primeSchedule]
+  exact List.filter_congr (fun p _ => (fast_correct p).symm)
+
+theorem sievedPlan_mem (len p : Nat) :
+    p ∈ sievedPlan len ↔ prime p = true ∧ p ≤ len+1 := by
+  rw [sievedPlan_eq,primeSchedule,List.mem_filter,fast_correct,List.mem_range']
+  constructor
+  · rintro ⟨⟨i,hi,eq⟩,hp⟩
+    exact ⟨hp,by omega⟩
+  · rintro ⟨hp,le⟩
+    have lo := ((prime_iff p).mp hp).1
+    exact ⟨⟨p-2,by omega,by omega⟩,hp⟩
+
+theorem sievedPlan_sorted (len : Nat) : (sievedPlan len).Pairwise (· < ·) := by
+  rw [sievedPlan_eq,primeSchedule]
+  exact List.Pairwise.filter _ (List.pairwise_lt_range' 1)
+
+def sieveBatch (xs : List Nat) :=
+  let plan := sievedPlan (planSize (Discovery.best xs))
+  xs.map (applyPlan plan)
+
+theorem sieveBatch_eq (xs : List Nat) : sieveBatch xs = autoBatch xs := by
+  unfold sieveBatch
+  rw [sievedPlan_eq]
+  rfl
+
+theorem sieveBatch_correct (xs : List Nat) : sieveBatch xs = xs.map decompose :=
+  (sieveBatch_eq xs).trans (autoBatch_correct xs)
+
 end Primes

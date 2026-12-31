@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | A shared prime schedule preserves batch results | Can sieving replace separate primality tests in the schedule? |
+| Primes | A verified sieve builds the shared prime schedule | Can independent blocks produce the same schedule? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -111,9 +111,15 @@ The constructor primeSchedule filters the candidate range once. The scheduled sc
 
 The function autoBatch obtains the input maximum using Discovery.best and shares its schedule across the batch. The theorem autoBatch_correct proves agreement with mapping decompose over any finite list, including empty inputs, duplicates, zero and one. The append law allows a batch to be split without changing its ordered results. No runtime speedup is assumed.
 
+### A verified sieve
+
+The invariant Candidates requires a strictly increasing list within bounds that contains every proper factor above one of each entry. Its head must be prime. Removing the head and all multiples preserves the invariant. The stopping condition is strict: at upper bound 49 the candidate 7 still needs to remove 49. The theorem sieve_correct proves agreement with filtering the candidates for primality.
+
+The function sievedPlan len covers the interval from 2 through len + 1. Its output is strictly ordered. The alternative sieveBatch shares the result across a batch. It agrees with autoBatch and with evaluating each input separately. This list implementation uses repeated filtering and makes no runtime guarantee.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,215 nonblank lines and 312 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,331 nonblank lines and 324 theorem declarations including private lemmas.
 
 ```sh
 lake build
