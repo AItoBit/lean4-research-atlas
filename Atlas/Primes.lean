@@ -947,10 +947,159 @@ theorem maximalOrder_bound (hn : 1 < n) : maximalOrder n ≤ n.log2 := by
   obtain ⟨_,eq⟩ := (maximalOrder_spec hn).1
   exact order_bound hn eq
 
+inductive Trace (n k : Nat) : Nat → Nat → Nat → Nat → Prop where
+  | stop {lo hi} (done : hi ≤ lo+1) : Trace n k lo hi lo 0
+  | right {lo hi r steps} (room : lo+1 < hi) (test : ((lo+hi)/2)^k ≤ n)
+      (tail : Trace n k ((lo+hi)/2) hi r steps) : Trace n k lo hi r (steps+1)
+  | left {lo hi r steps} (room : lo+1 < hi) (test : n < ((lo+hi)/2)^k)
+      (tail : Trace n k lo ((lo+hi)/2) r steps) : Trace n k lo hi r (steps+1)
+
+theorem trace_result {lo hi r steps : Nat} (t : Trace n k lo hi r steps) :
+    bisect n k lo hi = r := by
+  induction t with
+  | stop done => rw [bisect,dif_neg (by omega)]
+  | right room test _ ih =>
+    rw [bisect,dif_pos room]
+    dsimp only
+    rw [if_pos test,ih]
+  | left room test _ ih =>
+    rw [bisect,dif_pos room]
+    dsimp only
+    rw [if_neg (by omega),ih]
+
+theorem trace_exists (n k lo hi : Nat) :
+    ∃ steps, Trace n k lo hi (bisect n k lo hi) steps := by
+  by_cases room : lo+1 < hi
+  · by_cases test : ((lo+hi)/2)^k ≤ n
+    · obtain ⟨steps,tail⟩ := trace_exists n k ((lo+hi)/2) hi
+      have t := Trace.right room test tail
+      exact ⟨steps+1,by rw [trace_result t]; exact t⟩
+    · obtain ⟨steps,tail⟩ := trace_exists n k lo ((lo+hi)/2)
+      have t := Trace.left room (by omega) tail
+      exact ⟨steps+1,by rw [trace_result t]; exact t⟩
+  · rw [bisect,dif_neg room]
+    exact ⟨0,Trace.stop (by omega)⟩
+termination_by hi-lo
+decreasing_by all_goals omega
+
+theorem trace_budget {lo hi r steps : Nat} (t : Trace n k lo hi r steps)
+    (budget : Nat) (width : hi-lo ≤ 2^budget) : steps ≤ budget := by
+  induction t generalizing budget with
+  | stop => omega
+  | right room _ _ ih =>
+    cases budget with
+    | zero => simp at width; omega
+    | succ b =>
+      rw [Nat.pow_succ] at width
+      exact Nat.succ_le_succ (ih b (by omega))
+  | left room _ _ ih =>
+    cases budget with
+    | zero => simp at width; omega
+    | succ b =>
+      rw [Nat.pow_succ] at width
+      exact Nat.succ_le_succ (ih b (by omega))
+
+theorem trace_lower {lo hi r steps : Nat} (t : Trace n k lo hi r steps)
+    (budget : Nat) (width : 2^budget ≤ hi-lo) : budget ≤ steps := by
+  induction t generalizing budget with
+  | stop done =>
+    cases budget with
+    | zero => omega
+    | succ b =>
+      have pos := Nat.pow_pos (by decide : 0 < 2) (n := b)
+      rw [Nat.pow_succ] at width
+      omega
+  | right room _ _ ih =>
+    cases budget with
+    | zero => omega
+    | succ b =>
+      rw [Nat.pow_succ] at width
+      exact Nat.succ_le_succ (ih b (by omega))
+  | left room _ _ ih =>
+    cases budget with
+    | zero => omega
+    | succ b =>
+      rw [Nat.pow_succ] at width
+      exact Nat.succ_le_succ (ih b (by omega))
+
+theorem dyadic_steps {lo hi r steps b : Nat} (t : Trace n k lo hi r steps)
+    (width : hi-lo = 2^b) : steps = b :=
+  Nat.le_antisymm (trace_budget t b (Nat.le_of_eq width))
+    (trace_lower t b (Nat.le_of_eq width.symm))
+
+theorem floorRoot_cost (n k : Nat) :
+    ∃ steps, Trace n k 0 (n+1) (floorRoot n k) steps ∧
+      (n+1).log2 ≤ steps ∧ steps ≤ n.log2+1 := by
+  obtain ⟨steps,t⟩ := trace_exists n k 0 (n+1)
+  have lower := Nat.log2_self_le (by omega : n+1 ≠ 0)
+  have upper := Nat.lt_log2_self (n := n)
+  exact ⟨steps,t,trace_lower t _ (by omega),trace_budget t _ (by omega)⟩
+
+def rootBits (n k : Nat) : Nat := n.log2 / k + 1
+
+def shortRoot (n k : Nat) : Nat := bisect n k 0 (2 ^ rootBits n k)
+
+theorem short_upper (n : Nat) (hk : 0 < k) : n < (2 ^ rootBits n k)^k := by
+  have lt : n.log2 < rootBits n k * k := by
+    apply (Nat.div_lt_iff_lt_mul hk).mp
+    unfold rootBits
+    omega
+  rw [← Nat.pow_mul]
+  exact Nat.lt_of_lt_of_le Nat.lt_log2_self
+    (Nat.pow_le_pow_right (by decide : 0 < 2) lt)
+
+theorem short_spec (n : Nat) (hk : 0 < k) :
+    (shortRoot n k)^k ≤ n ∧ n < (shortRoot n k+1)^k := by
+  apply bisect_spec
+  · rw [Nat.zero_pow (by omega)]
+    omega
+  · exact short_upper n hk
+  · exact Nat.pow_pos (by decide)
+
+theorem short_correct (n : Nat) (hk : 0 < k) : shortRoot n k = floorRoot n k := by
+  obtain ⟨le,lt⟩ := short_spec n hk
+  have lower := (floorRoot_le_iff n _ hk).mpr le
+  have upper : ¬ shortRoot n k+1 ≤ floorRoot n k := fun h =>
+    Nat.not_le_of_lt lt ((floorRoot_le_iff n _ hk).mp h)
+  omega
+
+theorem short_cost (n : Nat) (hk : 0 < k) :
+    Trace n k 0 (2 ^ rootBits n k) (floorRoot n k) (rootBits n k) := by
+  obtain ⟨steps,t⟩ := trace_exists n k 0 (2 ^ rootBits n k)
+  have count := dyadic_steps t (b := rootBits n k) (by simp)
+  rw [count] at t
+  rw [← short_correct n hk]
+  exact t
+
+theorem optimal_dyadic_bound (hn : 0 < n) (hk : 0 < k) (b : Nat) :
+    n < (2^b)^k ↔ rootBits n k ≤ b := by
+  rw [← Nat.pow_mul,← Nat.log2_lt (by omega : n ≠ 0),
+    ← Nat.div_lt_iff_lt_mul hk]
+  exact Iff.rfl
+
+theorem short_budget_comparison (hn : 0 < n) {steps : Nat}
+    (t : Trace n k 0 (n+1) (floorRoot n k) steps) :
+    rootBits n k ≤ steps + 1 := by
+  have width : 2^n.log2 ≤ n+1-0 := by
+    have := Nat.log2_self_le (by omega : n ≠ 0)
+    omega
+  have bound := trace_lower t _ width
+  have le := Nat.div_le_self n.log2 k
+  unfold rootBits
+  omega
+
+def shortExact (n k : Nat) : Option Nat :=
+  let r := shortRoot n k
+  if r^k = n then some r else none
+
+theorem shortExact_correct (n : Nat) (hk : 0 < k) :
+    shortExact n k = exactRoot n k := by
+  simp only [shortExact,exactRoot,short_correct n hk]
+
 def scanRoots (n : Nat) : Nat → Option (Nat × Nat)
   | 0 => none
   | k+1 =>
-    match exactRoot n (k+1) with
+    match shortExact n (k+1) with
     | some r => some (r,k+1)
     | none => scanRoots n k
 
@@ -960,7 +1109,7 @@ theorem scan_sound {limit r : Nat} (h : scanRoots n limit = some (r,k)) :
   induction limit with
   | zero => contradiction
   | succ m ih =>
-    rw [scanRoots] at h
+    rw [scanRoots,shortExact_correct n (by omega : 0 < m+1)] at h
     cases eq : exactRoot n (m+1) with
     | some x =>
       simp only [eq,Option.some.injEq,Prod.mk.injEq] at h
@@ -982,7 +1131,7 @@ theorem scan_exists (n limit : Nat) (pos : 0 < limit) :
   induction limit with
   | zero => omega
   | succ m ih =>
-    rw [scanRoots]
+    rw [scanRoots,shortExact_correct n (by omega : 0 < m+1)]
     cases eq : exactRoot n (m+1) with
     | some r => exact ⟨r,m+1,rfl⟩
     | none =>

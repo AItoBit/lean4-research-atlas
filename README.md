@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | A descending root search computes maximal power order without factoring the input | How many bisection steps suffice for each root test? |
+| Primes | A certified dyadic interval gives exact bisection counts | What is the combined cost over all tested exponents? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -71,9 +71,15 @@ For n above one, decompose tests exponents downwards from floor(log2 n). A base 
 
 To decide whether a number above one has order one, primitiveCheck tests just prime exponents within the same bound. Every larger order has a prime divisor, which itself gives a valid root order.
 
+### Bisection cost
+
+Trace counts comparisons of the midpoint power against the input. The original interval from 0 to n+1 takes between floor(log2(n+1)) and floor(log2(n))+1 comparisons for positive n. For positive root order k, shortRoot uses width 2^b with b = floor(log2(n)/k)+1. This is the least dyadic upper endpoint that works for positive n. The theorem short_cost certifies exactly b comparisons. This model excludes exponentiation cost, interval checks and the final equality test.
+
+The descending exponent search now calls shortExact. Its output agrees with exactRoot for every positive order. On the 100th root of 3^100 the new interval requires two comparisons versus at least 158 on the original interval. This example concerns a single root test.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,248 nonblank lines and 233 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,380 nonblank lines and 246 theorem declarations including private lemmas.
 
 ```sh
 lake build
