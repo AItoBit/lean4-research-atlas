@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
+| Graphs | Exact Mantel edit identity and equality for neighborhood cuts | Which graphs attain the factor three over all cuts? |
 
 ### A first joint project — certified packing search
 
@@ -512,9 +512,17 @@ def compareSizes (n : Nat) (rev : Bool) : IO Unit := do
 #eval [false,true,false,true].forM (compareSizes 16)
 ```
 
+### Exact edit costs for neighborhood cuts
+
+In a triangle-free graph choose a vertex v of maximum degree d. Put its neighbors on one side and all other vertices, including v, on the other. Write k for the Mantel deficit, L for the sum of d minus the degree of each vertex outside the neighborhood, and B for floor(n²/4) minus d(n-d).
+
+Extremal.edit_decomposition proves that converting the graph to this complete bipartite graph costs exactly 3k − 2L − 3B edge additions and deletions. The degree sum outside the neighborhood counts internal edges twice. This gives k as the number of internal edges plus L plus B. An unbalanced partition saves at least three edits relative to 3k.
+
+Extremal.neighbor_sharp_iff characterizes equality for this particular cut. The sides must differ by at most one vertex and every nonneighbor must have degree d. Extremal.sharp_requires_balance proves necessity for every maximum-degree vertex if the global optimum is 3k. Sufficiency for the global optimum remains a separate question.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,420 nonblank lines and 901 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,517 nonblank lines and 912 theorem declarations including private lemmas.
 
 ```sh
 lake build

@@ -120,10 +120,11 @@ theorem charge_insert (e : Graph) (c : Nat → Bool) (x : Nat) (vs xs : List Nat
     cases cy : c y <;> cases ey : e y x <;>
       simp [degree,List.filter_cons,cy,ey] <;> omega
 
-theorem internal_cost (sym : SymmetricOn e vs) (cov : Cover e vs c) :
-    edges e vs + edges e (vs.filter c) ≤ charge e c vs vs := by
+theorem charge_identity (sym : SymmetricOn e vs) (cov : Cover e vs c) :
+    edges e vs + edges e (vs.filter c) +
+      (vs.filter (fun x => c x && e x x)).length = charge e c vs vs := by
   induction vs with
-  | nil => exact Nat.le_refl _
+  | nil => rfl
   | cons x xs ih =>
     have tail := ih (fun i hi j hj => sym i (by simp [hi]) j (by simp [hj]))
       (fun i hi j hj => cov i (by simp [hi]) j (by simp [hj]))
@@ -132,14 +133,12 @@ theorem internal_cost (sym : SymmetricOn e vs) (cov : Cover e vs c) :
       apply List.filter_congr
       intro y hy
       rw [sym y (by simp [hy]) x (by simp), Bool.and_comm]
-    rw [edges,charge,charge_insert,eq,List.filter_cons]
+    rw [edges,charge,charge_insert,eq,List.filter_cons,List.filter_cons]
     cases cx : c x with
     | true =>
       simp only [if_true,edges]
-      have le : degree e xs x ≤ degree e (x :: xs) x := by
-        cases eq : e x x <;> simp [degree,List.filter_cons,eq]
       unfold degree at *
-      omega
+      cases loop : e x x <;> simp [List.filter_cons,loop,cx] <;> omega
     | false =>
       have same : (xs.filter c).filter (e x) = xs.filter (e x) := by
         rw [List.filter_filter]
@@ -151,9 +150,14 @@ theorem internal_cost (sym : SymmetricOn e vs) (cov : Cover e vs c) :
           have cy := (cov x (by simp) y (by simp [hy]) edge).resolve_left (by simp [cx])
           simp [cy]
       rw [same]
-      simp only [Bool.false_eq_true,if_false]
+      simp only [cx,Bool.false_and,Bool.false_eq_true,if_false]
       unfold degree at *
       omega
+
+theorem internal_cost (sym : SymmetricOn e vs) (cov : Cover e vs c) :
+    edges e vs + edges e (vs.filter c) ≤ charge e c vs vs := by
+  rw [← charge_identity sym cov]
+  omega
 
 theorem charge_bound {d : Nat} (bound : ∀ x ∈ vs, degree e vs x ≤ d)
     (xs : List Nat) (sub : xs ⊆ vs) :
@@ -538,5 +542,112 @@ theorem pentagon_optimum :
   obtain ⟨s,_,_,upper⟩ := edit_stability pentagon_sym pentagon_free
     (k := 1) (Nat.le_of_eq pentagon_deficit.symm)
   exact ⟨⟨s,Nat.le_antisymm upper (pentagon_lower s)⟩,pentagon_lower⟩
+
+def degreeLoss (g : Graph) (vs : List Nat) (c : Nat → Bool) (d : Nat) :
+    List Nat → Nat
+  | [] => 0
+  | x :: xs => (if c x then d - degree g vs x else 0) + degreeLoss g vs c d xs
+
+theorem charge_loss {d : Nat} (bound : ∀ x ∈ vs, degree e vs x ≤ d)
+    (xs : List Nat) (sub : xs ⊆ vs) :
+    charge e c vs xs + degreeLoss e vs c d xs = (xs.filter c).length * d := by
+  induction xs with
+  | nil => simp [charge,degreeLoss]
+  | cons x xs ih =>
+    have le := bound x (sub List.mem_cons_self)
+    have tail := ih (fun _ h => sub (List.mem_cons_of_mem _ h))
+    cases cx : c x <;> simp [charge,degreeLoss,cx,List.filter_cons,Nat.succ_mul] <;> omega
+
+theorem loss_zero_iff {d : Nat} (bound : ∀ x ∈ vs, degree e vs x ≤ d)
+    (xs : List Nat) (sub : xs ⊆ vs) :
+    degreeLoss e vs c d xs = 0 ↔ ∀ x ∈ xs, c x = true → degree e vs x = d := by
+  induction xs with
+  | nil => simp [degreeLoss]
+  | cons x xs ih =>
+    have le := bound x (sub List.mem_cons_self)
+    have tail := ih (fun _ h => sub (List.mem_cons_of_mem _ h))
+    rw [degreeLoss,show ∀ a b : Nat, a+b = 0 ↔ a = 0 ∧ b = 0 from by intros; omega,tail,List.forall_mem_cons]
+    apply and_congr_left
+    intro _
+    cases cx : c x <;> simp [cx] <;> omega
+
+def cutLoss (s : Nat → Bool) (vs : List Nat) :=
+  peak vs.length - edges (cutGraph s) vs
+
+def neighborLoss (g : Graph) (vs : List Nat) (v : Nat) :=
+  degreeLoss g vs (fun x => !g v x) (degree g vs v) vs
+
+theorem cover_exact (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (cov : Cover e vs c) :
+    edges e vs + edges e (vs.filter c) = charge e c vs vs := by
+  have empty : vs.filter (fun x => c x && e x x) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro x hx
+    simp [loopless free hx]
+  simpa only [empty,List.length_nil,Nat.add_zero] using charge_identity sym cov
+
+theorem neighbor_account (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {v : Nat} (hv : v ∈ vs) (maximal : ∀ x ∈ vs, degree e vs x ≤ degree e vs v) :
+    edges e vs + edges (internal e (e v)) vs + neighborLoss e vs v =
+      edges (cutGraph (e v)) vs := by
+  have zero := (near_bipartite sym free hv maximal (k:=peak vs.length) (by omega)).1
+  rw [internal_size,zero,Nat.zero_add,cover_exact sym free (neighbor_cover sym free hv),
+    neighborLoss,charge_loss maximal vs (fun _ h => h),cut_size,degree,Nat.mul_comm]
+
+theorem deficit_decomposition (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {v : Nat} (hv : v ∈ vs) (maximal : ∀ x ∈ vs, degree e vs x ≤ degree e vs v) :
+    peak vs.length - edges e vs =
+      edges (internal e (e v)) vs + neighborLoss e vs v + cutLoss (e v) vs := by
+  have account := neighbor_account sym free hv maximal
+  have limit := cut_bound (e v) vs
+  unfold cutLoss
+  omega
+
+theorem edit_decomposition (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {v : Nat} (hv : v ∈ vs) (maximal : ∀ x ∈ vs, degree e vs x ≤ degree e vs v) :
+    edges (edits e (e v)) vs + 2 * neighborLoss e vs v + 3 * cutLoss (e v) vs =
+      3 * (peak vs.length - edges e vs) := by
+  have account := neighbor_account sym free hv maximal
+  have balance := cut_balance e (e v) vs
+  rw [edit_count,deficit_decomposition sym free hv maximal]
+  omega
+
+theorem neighbor_sharp_iff (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {v : Nat} (hv : v ∈ vs) (maximal : ∀ x ∈ vs, degree e vs x ≤ degree e vs v) :
+    edges (edits e (e v)) vs = 3 * (peak vs.length - edges e vs) ↔
+      BalancedCut (e v) vs ∧ ∀ x ∈ vs, e v x = false → degree e vs x = degree e vs v := by
+  have eq := edit_decomposition sym free hv maximal
+  have limit := cut_bound (e v) vs
+  have loss : neighborLoss e vs v = 0 ↔
+      ∀ x ∈ vs, e v x = false → degree e vs x = degree e vs v := by
+    unfold neighborLoss
+    rw [loss_zero_iff maximal vs (fun _ h => h)]
+    simp
+  rw [← balanced_cut_iff,← loss]
+  unfold cutLoss at eq
+  omega
+
+theorem sharp_requires_balance (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    (sharp : ∀ s, 3 * (peak vs.length - edges e vs) ≤ edges (edits e s) vs)
+    {v : Nat} (hv : v ∈ vs) (maximal : ∀ x ∈ vs, degree e vs x ≤ degree e vs v) :
+    BalancedCut (e v) vs ∧ ∀ x ∈ vs, e v x = false → degree e vs x = degree e vs v := by
+  apply (neighbor_sharp_iff sym free hv maximal).mp
+  have lower := sharp (e v)
+  have eq := edit_decomposition sym free hv maximal
+  omega
+
+theorem unbalanced_saving (sym : SymmetricOn e vs) (free : NoTriangles e vs)
+    {v : Nat} (hv : v ∈ vs) (maximal : ∀ x ∈ vs, degree e vs x ≤ degree e vs v)
+    (unbalanced : ¬ BalancedCut (e v) vs) :
+    edges (edits e (e v)) vs + 3 ≤ 3 * (peak vs.length - edges e vs) := by
+  have eq := edit_decomposition sym free hv maximal
+  have limit := cut_bound (e v) vs
+  rw [← balanced_cut_iff] at unbalanced
+  unfold cutLoss at eq
+  omega
+
+theorem pentagon_neighbor_sharp :
+    edges (edits pentagon (pentagon 0)) five = 3 * (peak five.length - edges pentagon five) := by
+  decide
 
 end Extremal
