@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact excess over the minimum and distance to the maximum | Which intermediate costs are attainable? |
+| Geometry | Complete enumeration of attainable grouping costs | How can repeated frequencies reduce the search? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -877,9 +877,15 @@ For each pair of rows in discovery order with sizes a then b, charge max(b−a, 
 
 Theorem `opposite_budget` shows that an order and its reverse together use (g+1)n−2g comparisons for n records in g groups. The reverse order is realized by concatenating the original rows and scanning the result from the right. Theorem `worst_input_iff` characterizes all maximizing inputs by nondecreasing frequencies. Applying the same penalty to the reverse order measures the gap to the maximum. In the example the maximum is 14 tests, two above the original cost.
 
+### Which intermediate costs are possible?
+
+Three copies of A and one of B give only two discovery orders. Opening A first costs three center tests in total. Opening B first costs five. The example `cost_gap` checks that four is missing, and `groupingCosts_exact` transfers this absence to every permutation of the input.
+
+The procedure `groupingCosts` enumerates orders of occupied rows. Its output may repeat a number. Membership answers the existence question. In one direction, replay turns each listed order into an input permutation. In the other, `realize_sizes` matches the row sizes induced by an arbitrary permutation with a rearrangement of the original rows. This search considers g! orders for g occupied centers and is intended for small g.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,580 nonblank lines and 1,513 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,677 nonblank lines and 1,518 theorem declarations including private lemmas.
 
 ```sh
 lake build
