@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact mean under uniform labeled shuffles for arbitrary centers | Can the expression use only unordered frequency pairs? |
+| Geometry | Exact mean from one term per unordered pair of frequencies | Can we avoid factorial-sized integers? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -929,9 +929,19 @@ For N labeled records at g occupied centers, take one representative A per cente
 
 Theorem `shuffleTotal_exact` identifies this computation with the sum of the actual grouping counter over every labeled permutation. The function `shuffleTotal` never constructs the permutation list, although it uses factorial-sized integers. For frequencies 2, 1, 1 the 24 orders cost 112 comparisons in total, so the mean is 14/3. No independence assumption on the pairwise events is needed.
 
+### A formula using only center frequencies
+
+For positive frequencies f₁ through f_g with sum N, the expected number of center comparisons in a uniform labeled shuffle is
+
+$N-g+\sum_{i<j}\frac{2f_i f_j}{f_i+f_j}.$
+
+Each record contributes one self-comparison except when opening its center. For two distinct centers of sizes m and n, discovery of the first before the second contributes n tests with probability m/(m+n). The opposite order contributes m tests with probability n/(m+n). Adding these gives a single term for that pair. For frequencies 2, 1, 1 the mean is 1 + 4/3 + 4/3 + 1 = 14/3.
+
+Theorem `frequencyTotal_exact` certifies the integer total over N! shuffles. The implementation uses the two directed integer contributions inside each pair, with the factorial applied before division. Once frequencies are available it evaluates one term per unordered pair, retaining repeated frequencies for distinct centers. The cost of arithmetic with factorial-sized integers is separate from the pair count.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,545 nonblank lines and 1,589 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,659 nonblank lines and 1,598 theorem declarations including private lemmas.
 
 ```sh
 lake build
