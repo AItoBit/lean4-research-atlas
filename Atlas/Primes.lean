@@ -4242,4 +4242,138 @@ theorem certified_clean (ps : List Nat) (rows : List (List Nat)) :
     diagnoseBatch ps.toArray (certifyRows ps rows) = none :=
   (batch_clean _ _).mpr (((shared_spec _ _ _).mp (shared_complete ps rows)).1)
 
+theorem valid_prefix {table : Array Nat} {rows : List ClaimRow} {r i : Nat}
+    {f : ClaimFault} (hit : diagnoseBatch table rows = some (r,i,f)) :
+    RowsValid table (rows.take r) := by
+  intro row mem
+  obtain ⟨k,eq⟩ := List.mem_iff_getElem?.mp mem
+  rw [List.getElem?_take] at eq
+  split at eq
+  next lt => exact (batch_first hit).2 k lt row eq
+  next => contradiction
+
+theorem prefix_length {table : Array Nat} {rows : List ClaimRow} {r i : Nat}
+    {f : ClaimFault} (hit : diagnoseBatch table rows = some (r,i,f)) :
+    (rows.take r).length = r := by
+  obtain ⟨row,mem,_⟩ := (batch_first hit).1
+  obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp mem
+  rw [List.length_take,Nat.min_eq_left (by omega)]
+
+def replay (rows : List ClaimRow) :=
+  rows.map (fun row => applyMask (row.claims.map keepBit) row.candidates)
+
+theorem replay_valid {table : Array Nat} {rows : List ClaimRow}
+    (valid : RowsValid table rows) : sharedFilter table rows = some (replay rows) := by
+  apply (shared_spec _ _ _).mpr
+  refine ⟨valid,List.map_congr_left ?_⟩
+  intro row mem
+  rw [claims_mask (valid row mem),apply_aligned]
+
+structure Checkpoint (table : Array Nat) (prefixRows : List ClaimRow) where
+  output : List (List Nat)
+  verified : sharedFilter table prefixRows = some output
+
+def beforeFailure {table : Array Nat} {rows : List ClaimRow} {r i : Nat}
+    {f : ClaimFault} (hit : diagnoseBatch table rows = some (r,i,f)) :
+    Checkpoint table (rows.take r) :=
+  ⟨replay (rows.take r),replay_valid (valid_prefix hit)⟩
+
+def resumeBatch {table : Array Nat} {prior : List ClaimRow}
+    (saved : Checkpoint table prior) (suffixRows : List ClaimRow) :=
+  (sharedFilter table suffixRows).map (fun ys => saved.output ++ ys)
+
+theorem resumeBatch_eq {table : Array Nat} {prior : List ClaimRow}
+    (saved : Checkpoint table prior) (suffixRows : List ClaimRow) :
+    resumeBatch saved suffixRows = sharedFilter table (prior ++ suffixRows) := by
+  unfold resumeBatch
+  cases h : sharedFilter table suffixRows with
+  | some ys => exact (shared_append table _ _ saved.verified h).symm
+  | none =>
+    cases all : sharedFilter table (prior ++ suffixRows) with
+    | none => rfl
+    | some out =>
+      have valid := ((shared_spec _ _ _).mp all).1
+      have tail : RowsValid table suffixRows :=
+        fun row mem => valid row (List.mem_append.mpr (Or.inr mem))
+      rw [replay_valid tail] at h
+      contradiction
+
+theorem corrected_batch {table : Array Nat} {oldRows newRows : List ClaimRow}
+    {r i : Nat} {f : ClaimFault} (hit : diagnoseBatch table oldRows = some (r,i,f))
+    (same : newRows.take r = oldRows.take r) :
+    resumeBatch (beforeFailure hit) (newRows.drop r) = sharedFilter table newRows := by
+  rw [resumeBatch_eq,← same,List.take_append_drop]
+
+def shiftFault (offset : Nat) (e : Nat × Nat × ClaimFault) :=
+  (offset+e.1,e.2)
+
+theorem diagnose_append {table : Array Nat} {prior : List ClaimRow}
+    (valid : RowsValid table prior) (suffixRows : List ClaimRow) :
+    diagnoseBatch table (prior ++ suffixRows) =
+      (diagnoseBatch table suffixRows).map (shiftFault prior.length) := by
+  induction prior with
+  | nil =>
+    cases h : diagnoseBatch table suffixRows <;> simp [shiftFault,h]
+  | cons row rest ih =>
+    have pass := (row_clean _ _ _).mpr (valid row List.mem_cons_self)
+    have tail : RowsValid table rest :=
+      fun x hx => valid x (List.mem_cons_of_mem _ hx)
+    rw [List.cons_append,diagnoseBatch,pass,ih tail]
+    cases h : diagnoseBatch table suffixRows <;>
+      simp [shiftFault,Nat.add_assoc,Nat.add_comm,Nat.add_left_comm]
+
+theorem corrected_diagnostic {table : Array Nat} {oldRows newRows : List ClaimRow}
+    {r i : Nat} {f : ClaimFault} (hit : diagnoseBatch table oldRows = some (r,i,f))
+    (same : newRows.take r = oldRows.take r) :
+    diagnoseBatch table newRows =
+      (diagnoseBatch table (newRows.drop r)).map (shiftFault r) := by
+  have eq := diagnose_append (valid_prefix hit) (newRows.drop r)
+  rw [prefix_length hit,← same,List.take_append_drop] at eq
+  exact eq
+
+structure SavedBatch (table : Array Nat) where
+  prior : List ClaimRow
+  saved : Checkpoint table prior
+
+def saveProgress (table : Array Nat) (rows : List ClaimRow) : SavedBatch table :=
+  match h : diagnoseBatch table rows with
+  | none => ⟨rows,⟨replay rows,replay_valid ((batch_clean _ _).mp h)⟩⟩
+  | some (r,_,_) => ⟨rows.take r,beforeFailure h⟩
+
+theorem saved_failed {table : Array Nat} {rows : List ClaimRow}
+    {r i : Nat} {f : ClaimFault} (hit : diagnoseBatch table rows = some (r,i,f)) :
+    (saveProgress table rows).prior = rows.take r := by
+  unfold saveProgress
+  split
+  next h => rw [hit] at h; contradiction
+  next a b g h =>
+    rw [hit] at h
+    have eq := congrArg Prod.fst (Option.some.inj h)
+    change r = a at eq
+    subst a
+    rfl
+
+theorem saved_clean {table : Array Nat} {rows : List ClaimRow}
+    (pass : RowsValid table rows) : (saveProgress table rows).prior = rows := by
+  unfold saveProgress
+  split
+  next => rfl
+  next h =>
+    rw [(batch_clean _ _).mpr pass] at h
+    contradiction
+
+def continueWith {table : Array Nat} (state : SavedBatch table) (rest : List ClaimRow) :=
+  resumeBatch state.saved rest
+
+theorem continueWith_spec {table : Array Nat} (state : SavedBatch table)
+    (rest : List ClaimRow) :
+    continueWith state rest = sharedFilter table (state.prior ++ rest) :=
+  resumeBatch_eq state.saved rest
+
+theorem saved_repair {table : Array Nat} {oldRows newRows : List ClaimRow}
+    {r i : Nat} {f : ClaimFault} (hit : diagnoseBatch table oldRows = some (r,i,f))
+    (same : newRows.take r = oldRows.take r) :
+    continueWith (saveProgress table oldRows) (newRows.drop r) = sharedFilter table newRows := by
+  rw [continueWith_spec,saved_failed hit,← same,List.take_append_drop]
+
 end Primes
