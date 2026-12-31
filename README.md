@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact ordered repair after removing all later copies | Can equivalent rational encodings be handled as one center? |
+| Geometry | Exact repair after identifying equal rational locations across denominators | How do positive record weights change the choice of representative? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -711,9 +711,15 @@ The function `firstCenters` removes later copies even when other entries separat
 
 The theorem `first_exact` proves equality of the ordered repairs. The theorem `first_cost` accounts for the removed copies in the original deletion budget. Keeping the last copy instead can change the result from [A,B] to [B,A] on [A,B,A] for two compatible centers. The recursive filter can take quadratic time on distinct records. Its purpose here is to establish correctness before optimizing the implementation.
 
+### Identifying equivalent rational locations
+
+The theorem `reduced_key_iff` equates equality of reduced triples with cross multiplication of both coordinates. Each reduced denominator divides the other for equivalent locations, and cancellation then identifies the two numerator pairs. This equivalence also holds outside the square.
+
+The general search lemma `firstBy_fold` works with any key function on center records whose pointwise application preserves and reflects feasibility of every list. With reduction as the key, `firstLocations` keeps the first original representation. For the input (2/2,2/2), (3/1,3/1), (5/5,5/5), it returns the first two records with denominators 2 and 1. The equality in `locations_exact` compares the actual output lists, including their denominators. Apply this preprocessing to repair only, since removing a duplicate can turn an invalid packing into a valid one.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,682 nonblank lines and 1,209 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,787 nonblank lines and 1,223 theorem declarations including private lemmas.
 
 ```sh
 lake build
