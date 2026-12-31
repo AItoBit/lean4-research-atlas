@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Complete classification of optimal cuts after one subdivision | What is the next distinct edit cost? |
+| Graphs | Second distinct edit cost for every one-edge subdivision | Which cuts attain the second cost? |
 
 ### A first joint project — certified packing search
 
@@ -583,9 +583,21 @@ Both original parts have size at least two. Cuts are identified by their crossin
 
 Extremal.changed_split_lower strengthens the cost of changing the old split to at least a+b+1. If no edit touches the new vertex, its two neighbors are forced onto the opposite side and all other vertices stay with it. This costs a+b+ab on the old vertices. Otherwise the earlier lower bound gains one edit. Only the five-cycle can have an optimal cut changing the old split. Fixing vertex 0 on one side leaves 16 assignments, of which exactly five attain cost three.
 
+### The second distinct edit cost
+
+For original parts a+1 and b+1 with a,b positive, SecondCost requires a witness above the minimum and a lower bound for every strictly more expensive cut. Ties at the minimum are excluded.
+
+| Parameters | Minimum | Second distinct cost | Theorem |
+| --- | ---: | ---: | --- |
+| a ≠ b | min(a,b)+2 | max(a,b)+2 | unequal_second |
+| a = b = k ≥ 2 | k+2 | 3k | balanced_second |
+| a = b = 1 | 3 | 5 | small_second |
+
+For unequal parts, move the new vertex to the other side. For equal parts this merely exchanges two optima. Changing the original split instead creates disagreements across a cut of the old vertices. Combining their product bound with the edit count at the new vertex gives the lower bound 3k. Moving one old endpoint and placing the new vertex opposite both endpoints attains it. The five-cycle is checked separately using all 16 anchored assignments.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,540 nonblank lines and 1,013 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,718 nonblank lines and 1,021 theorem declarations including private lemmas.
 
 ```sh
 lake build

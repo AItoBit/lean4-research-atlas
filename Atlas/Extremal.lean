@@ -1794,4 +1794,193 @@ theorem bestFive_complete (s : Nat → Bool) :
   unfold OptimalSplit
   rw [same_cost (anchored_rep s)]
 
+def SecondCost (g : Graph) (xs : List Nat) (best next : Nat) : Prop :=
+  best < next ∧ (∃ s, edges (edits g s) xs = next) ∧
+    ∀ s, best < edges (edits g s) xs → next ≤ edges (edits g s) xs
+
+def placeZero (a : Nat) (side : Bool) (i : Nat) :=
+  if i = 0 then side else naturalSide a i
+
+theorem place_agrees (a b : Nat) (side : Bool) : agreesCore a b (placeZero a side) := by
+  have same (i : Nat) (hi : i ∈ core a b) : placeZero a side i = naturalSide a i := by
+    have ne : i ≠ 0 := by
+      simp only [core,List.mem_cons,List.mem_append] at hi
+      rcases hi with h | h | h | h
+      · omega
+      · omega
+      · have := left_limits h; omega
+      · have := right_limits h; omega
+    simp [placeZero,ne]
+  intro i hi j hj
+  rw [cutGraph,cutGraph,same i hi,same j hj]
+
+theorem unequal_second {a b : Nat} (ha : 0 < a) (hb : 0 < b) (ne : a ≠ b) :
+    SecondCost (subdivided a) (List.range (3+a+b)) (min a b + 2) (max a b + 2) := by
+  refine ⟨by omega,⟨placeZero a (decide (a ≤ b)),?_⟩,?_⟩
+  · rw [aligned_cost _ _ _ (place_agrees _ _ _)]
+    change (if decide (a ≤ b) = true then b else a) + 2 = _
+    simp only [decide_eq_true_eq]
+    split <;> omega
+  · intro s above
+    by_cases h : agreesCore a b s
+    · rw [aligned_cost _ _ _ h] at above ⊢
+      by_cases eq : s 0 = s 1 <;> simp only [eq,if_true,if_false] at above ⊢ <;> omega
+    · have low := changed_split_lower ha hb h
+      omega
+
+theorem degree_triangle (g : Graph) (s t : Nat → Bool) (x : Nat) (xs : List Nat) :
+    degree (edits g t) xs x ≤ degree (edits g s) xs x +
+      (xs.filter (fun i => cutGraph s x i != cutGraph t x i)).length := by
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons i xs ih =>
+    rw [degree_cons,degree_cons,List.filter_cons]
+    unfold edits at *
+    cases g x i <;> cases cutGraph s x i <;> cases cutGraph t x i <;>
+      simp [Bool.toNat] <;> omega
+
+theorem disagreement_product (s t : Nat → Bool) (xs : List Nat) (x : Nat) :
+    let diff := fun i => cutGraph s x i != cutGraph t x i
+    edges (edits (cutGraph s) t) xs =
+      (xs.filter diff).length * (xs.filter (fun i => !diff i)).length := by
+  dsimp only
+  rw [← cut_size]
+  apply edges_congr
+  intro i _ j _
+  have parity : ∀ a b c d u v : Bool,
+      ((a != b) != (c != d)) = (((u != a) != (v != c)) != ((u != b) != (v != d))) := by decide
+  exact parity _ _ _ _ _ _
+
+theorem changed_balanced_lower (k : Nat) (s : Nat → Bool) (h : ¬ agreesCore k k s) :
+    3*k ≤ edges (edits (subdivided k) s) (List.range (3+k+k)) := by
+  let t := naturalSide k
+  let diff := fun i => cutGraph s 0 i != cutGraph t 0 i
+  let a := ((core k k).filter diff).length
+  let b := ((core k k).filter (fun i => !diff i)).length
+  have size : a+b = k+k+2 := (split_count diff _).trans (core_size k k)
+  have product : edges (edits (cutGraph s) t) (core k k) = a*b :=
+    disagreement_product s t _ 0
+  have pos : 0 < a*b := by
+    apply Nat.pos_of_ne_zero
+    intro eq
+    have sym : SymmetricOn (edits (cutGraph s) t) (core k k) := by
+      intro i _ j _
+      simp only [edits,cutGraph]
+      cases s i <;> cases s j <;> cases t i <;> cases t j <;> rfl
+    have diag : ∀ i ∈ core k k, edits (cutGraph s) t i i = false := by
+      intro i _
+      simp [edits,cutGraph]
+    apply h
+    intro i hi j hj
+    simpa [edits] using zero_edges sym diag (product.trans eq) i hi j hj
+  have pa : 0 < a := Nat.pos_of_ne_zero (fun e => by simp [e] at pos)
+  have pb : 0 < b := Nat.pos_of_ne_zero (fun e => by simp [e] at pos)
+  have coreBound := edit_triangle (subdivided k) s t (core k k)
+  rw [product,show edges (edits (subdivided k) t) (core k k) = 1 from natural_core_cost _ _] at coreBound
+  have vertex := degree_triangle (subdivided k) s t 0 (core k k)
+  have row : degree (edits (subdivided k) t) (core k k) 0 = 1+k := by
+    rw [aligned_degree k k t (fun _ _ _ _ => rfl)]
+    simp
+  rw [row] at vertex
+  change 1+k ≤ _ + a at vertex
+  rw [block_range]
+  change 3*k ≤ edges _ (0 :: core k k)
+  rw [edges]
+  by_cases small : b = 1
+  · have old := different_core_cost k k s h
+    have other := degree_triangle (subdivided k) s (placeZero k true) 0 (core k k)
+    rw [aligned_degree k k _ (place_agrees _ _ _)] at other
+    simp only [ite_self] at other
+    have flip : ((core k k).filter (fun i => cutGraph s 0 i != cutGraph (placeZero k true) 0 i)).length = b := by
+      apply congrArg List.length
+      apply List.filter_congr
+      intro i hi
+      have e := place_agrees k k true 1 (by simp [core]) i hi
+      change (true != placeZero k true i) = (true != t i) at e
+      have same : placeZero k true i = t i := by simpa using e
+      unfold diff
+      simp only [cutGraph,same,show placeZero k true 0 = true by rfl,show t 0 = false by rfl]
+      cases s 0 <;> cases s i <;> cases t i <;> rfl
+    rw [flip] at other
+    omega
+  · have m := Nat.mul_le_mul_right (b-2) (show 1 ≤ a from pa)
+    have aux := Nat.mul_sub a b 2
+    rw [Nat.mul_two] at aux
+    have ge := Nat.mul_le_mul_left a (show 2 ≤ b by omega)
+    rw [Nat.mul_two] at ge
+    omega
+
+def moveEndpoint (k i : Nat) : Bool :=
+  if i = 0 then true else if i = 1 then false else naturalSide k i
+
+theorem moved_cost (k : Nat) :
+    edges (edits (subdivided k) (moveEndpoint k)) (List.range (3+k+k)) = 3*k := by
+  let g := edits (subdivided k) (moveEndpoint k)
+  let rest := leftBlock k ++ rightBlock k k
+  have ordinary (i : Nat) (hi : i ∈ rest) : moveEndpoint k i = naturalSide k i := by
+    have le : 3 ≤ i := by
+      rcases List.mem_append.mp hi with a | b
+      · exact (left_limits a).1
+      · have := right_limits b; omega
+    simp [moveEndpoint,show i ≠ 0 by omega,show i ≠ 1 by omega]
+  have tail : edges g (2 :: rest) = 0 := by
+    apply independent_edges
+    intro i hi j hj
+    have eq (x : Nat) (hx : x ∈ 2 :: rest) : moveEndpoint k x = naturalSide k x := by
+      rcases List.mem_cons.mp hx with rfl | m
+      · rfl
+      · exact ordinary _ m
+    unfold g edits cutGraph
+    rw [eq i hi,eq j hj]
+    rcases List.mem_cons.mp hj with rfl | m
+    · rcases List.mem_cons.mp hi with rfl | m
+      · rfl
+      · unfold naturalSide subdivided
+        rcases ordinary_classes m with e | e <;> rw [e] <;> rfl
+    · exact natural_match (List.mem_cons_of_mem _ hi) m
+  have one := uniform_degree g rest 1 true (by
+    intro i hi
+    simp only [g,edits,cutGraph,ordinary i hi,subdivided,naturalSide]
+    rcases ordinary_classes hi with e | e <;> rw [e] <;> rfl)
+  have zero : degree g rest 0 = k := by
+    have l := uniform_degree g (leftBlock k) 0 false (by
+      intro i hi
+      simp only [g,edits,cutGraph,ordinary i (List.mem_append.mpr (Or.inl hi)),
+        naturalSide,subdivided,left_class hi]
+      rfl)
+    have r := uniform_degree g (rightBlock k k) 0 true (by
+      intro i hi
+      simp only [g,edits,cutGraph,ordinary i (List.mem_append.mpr (Or.inr hi)),
+        naturalSide,subdivided,right_class hi]
+      rfl)
+    unfold degree at *
+    unfold rest
+    rw [List.filter_append,List.length_append,l,r]
+    simp [rightBlock]
+  rw [block_range]
+  change edges g (0 :: 1 :: 2 :: rest) = _
+  rw [edges,edges,tail,degree_cons,degree_cons,degree_cons,zero,one,
+    show g 0 1 = false by rfl,show g 0 2 = false by rfl,show g 1 2 = false by rfl]
+  simp [rest,leftBlock,rightBlock]
+  omega
+
+theorem balanced_second {k : Nat} (big : 2 ≤ k) :
+    SecondCost (subdivided k) (List.range (3+k+k)) (k+2) (3*k) := by
+  refine ⟨by omega,⟨moveEndpoint k,moved_cost k⟩,?_⟩
+  intro s above
+  apply changed_balanced_lower
+  intro h
+  rw [aligned_cost _ _ _ h] at above
+  simp at above
+
+theorem small_second : SecondCost (subdivided 1) (List.range 5) 3 5 := by
+  refine ⟨by decide,⟨fun _ => false,by decide⟩,?_⟩
+  have check : ∀ a b c d : Bool,
+      edges (edits (subdivided 1) (anchoredFive (a,b,c,d))) (List.range 5) ≠ 4 := by decide
+  intro s above
+  have ne := check (cutGraph s 0 1) (cutGraph s 0 2) (cutGraph s 0 3) (cutGraph s 0 4)
+  change edges (edits (subdivided 1) (anchoredFive (encodeFive s))) (List.range 5) ≠ 4 at ne
+  rw [← same_cost (anchored_rep s)] at ne
+  omega
+
 end Extremal
