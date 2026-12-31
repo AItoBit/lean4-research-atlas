@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
+| Geometry | Four disks are uniquely optimal at every positive integer scale in a square of side 4r | How stable is this arrangement under a small increase in side length? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -643,9 +643,15 @@ Write m for the number of vertex pairs and C for the number of edits. The theore
 
 The proof pairs assignments at the first vertex. Their deviations are A+B and A−B, where A comes from the remaining graph and B is a signed row sum. The mixed terms cancel. The same pairing within the row shows that its mean square equals its length. This avoids assuming mutual independence of the edit indicators, which can fail around a triangle.
 
+### Four disks at arbitrary integer scale
+
+For positive integer radius r and integer centers, `scaled_upper` bounds the count by four whenever the side is at most 4r. At equality of side length, `scaled_optimum` constructs four disks and `scaled_unique` forces every optimal list to be a permutation of the scaled corners. The proof works in integer coordinates. Rational configurations can be interpreted by clearing denominators, although the conversion itself is not formalized.
+
+For two neighboring centers in one row, let d be their horizontal separation and y their vertical difference. Then 4r² ≤ d² + y² ≤ 2rd + r|y|. Thus twice the horizontal deficit is at most |y|. Summing over both rows and both columns bounds twice the total inward displacement by the displacement itself.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,351 nonblank lines and 1,074 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,512 nonblank lines and 1,088 theorem declarations including private lemmas.
 
 ```sh
 lake build

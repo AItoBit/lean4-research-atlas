@@ -3477,4 +3477,181 @@ theorem fullSeats_comparison (n : Nat) :
   have b := abundant_miss id _ (fullSeats_large n)
   simpa only [fullSeats,List.length_replicate] using And.intro a b
 
+def quadrant (r : Int) (p : Point) : Bool × Bool :=
+  (decide (p.1 > 2*r), decide (p.2 > 2*r))
+
+theorem square_bound {x r : Int} (lo : -r ≤ x) (hi : x ≤ r) : x^2 ≤ r^2 := by
+  have h := Int.mul_nonneg (show 0 ≤ r-x by omega) (show 0 ≤ r+x by omega)
+  rw [Int.sub_mul,Int.mul_add,Int.mul_add,Int.mul_comm x r] at h
+  simp only [Int.pow_succ,Int.pow_zero,Int.one_mul]
+  omega
+
+theorem product_square (a b : Int) : (a*b)^2 = a^2*b^2 := by
+  simp only [Int.pow_succ,Int.pow_zero,Int.one_mul]
+  rw [Int.mul_assoc,← Int.mul_assoc b a b,Int.mul_comm b a,Int.mul_assoc a b b,Int.mul_assoc]
+
+theorem quadrant_ne {r : Int} {p q : Point} (hr : 0 < r)
+    (hp : inside (4*r) r p = true) (hq : inside (4*r) r q = true)
+    (sep : separated r p q) : quadrant r p ≠ quadrant r q := by
+  intro eq
+  simp [quadrant] at eq
+  simp [inside] at hp hq
+  have hx : (p.1-q.1)^2 ≤ r^2 := square_bound (by omega) (by omega)
+  have hy : (p.2-q.2)^2 ≤ r^2 := square_bound (by omega) (by omega)
+  have pos := Int.mul_pos hr hr
+  unfold separated sqDist at sep
+  rw [product_square] at sep
+  have two : (2:Int)^2 = 4 := rfl
+  have sq : r^2 = r*r := by simp [Int.pow_succ]
+  rw [two] at sep
+  omega
+
+theorem quadrant_nodup {r : Int} {ps : List Point} (h : valid (4*r) r ps) :
+    (ps.map (quadrant r)).Nodup := by
+  induction ps with
+  | nil => simp
+  | cons p ps ih =>
+    obtain ⟨hr, bounds, pairs⟩ := h
+    rw [List.pairwise_cons] at pairs
+    simp only [List.forall_mem_cons] at bounds
+    rw [List.map_cons, List.nodup_cons]
+    refine ⟨?_, ih ⟨hr, bounds.2, pairs.2⟩⟩
+    intro mem
+    obtain ⟨q,hq,eq⟩ := List.mem_map.mp mem
+    exact quadrant_ne hr bounds.1 (bounds.2 q hq) (pairs.1 q hq) eq.symm
+
+theorem quadrant_capacity {r s : Int} {ps : List Point} (side : s ≤ 4*r)
+    (ok : check s r ps = true) :
+    ps.length < 4 ∨ (ps.map (quadrant r)).Perm boxes := by
+  have nd := quadrant_nodup ((check_iff _ _ _).mp (larger_square ok side))
+  have all : ps.map (quadrant r) ⊆ boxes := by
+    rintro ⟨a,b⟩ _
+    cases a <;> cases b <;> decide
+  have bound := capacity_cases nd boxes all
+  rw [List.length_map] at bound
+  exact bound
+
+theorem scaled_upper {r s : Int} {ps : List Point} (side : s ≤ 4*r)
+    (ok : check s r ps = true) : ps.length ≤ 4 := by
+  rcases quadrant_capacity side ok with lt | perm
+  · omega
+  · simpa [boxes] using Nat.le_of_eq perm.length_eq
+
+def dilate (k : Int) (p : Point) : Point := (k*p.1,k*p.2)
+
+theorem distance_dilate (k : Int) (p q : Point) :
+    sqDist (dilate k p) (dilate k q) = k^2 * sqDist p q := by
+  simp only [sqDist,dilate,← Int.mul_sub,product_square,Int.mul_add]
+
+theorem valid_dilate {s r k : Int} {ps : List Point} (hk : 0 < k)
+    (ok : valid s r ps) : valid (k*s) (k*r) (ps.map (dilate k)) := by
+  refine ⟨Int.mul_pos hk ok.1,?_,?_⟩
+  · intro p hp
+    obtain ⟨q,hq,rfl⟩ := List.mem_map.mp hp
+    have b := ok.2.1 q hq
+    simp only [inside,dilate,decide_eq_true_eq,← Int.mul_add] at b ⊢
+    have mono := fun {a b : Int} (h : a ≤ b) => Int.mul_le_mul_of_nonneg_left h (Int.le_of_lt hk)
+    exact ⟨mono b.1,mono b.2.1,mono b.2.2.1,mono b.2.2.2⟩
+  · rw [List.pairwise_map]
+    refine ok.2.2.imp ?_
+    intro p q sep
+    unfold separated at *
+    rw [distance_dilate,← Int.mul_assoc,Int.mul_comm 2 k,Int.mul_assoc,product_square]
+    have pos : 0 < k^2 := by simpa [Int.pow_succ] using Int.mul_pos hk hk
+    exact Int.mul_le_mul_of_nonneg_left sep (Int.le_of_lt pos)
+
+theorem scaled_optimum {r : Int} (hr : 0 < r) :
+    (∃ ps, check (4*r) r ps = true ∧ ps.length = 4) ∧
+    ∀ ps, check (4*r) r ps = true → ps.length ≤ 4 := by
+  have h := valid_dilate hr ((check_iff _ _ _).mp four)
+  rw [Int.mul_comm r 4,Int.mul_one] at h
+  exact ⟨⟨_,(check_iff _ _ _).mpr h,rfl⟩,fun _ ok => scaled_upper (Int.le_refl _) ok⟩
+
+theorem separate_members {r s : Int} {ps : List Point} (h : valid s r ps)
+    {p q : Point} (hp : p ∈ ps) (hq : q ∈ ps) (ne : p ≠ q) : separated r p q := by
+  induction ps with
+  | nil => simp at hp
+  | cons a xs ih =>
+    obtain ⟨first,rest⟩ := List.pairwise_cons.mp h.2.2
+    rcases List.mem_cons.mp hp with rfl | hp
+    · exact first q ((List.mem_cons.mp hq).resolve_left (Ne.symm ne))
+    rcases List.mem_cons.mp hq with rfl | hq
+    · unfold separated
+      rw [sqDist_comm]
+      exact first p ((List.mem_cons.mp hp).resolve_left ne)
+    exact ih ⟨h.1,fun x hx => h.2.1 x (by simp [hx]),rest⟩ hp hq
+
+theorem transverse_bound {r y z : Int} (yr : -r ≤ y ∧ y ≤ r)
+    (yz : -z ≤ y ∧ y ≤ z) : y^2 ≤ r*z := by
+  by_cases hy : 0 ≤ y
+  · have a := Int.mul_le_mul_of_nonneg_right yr.2 hy
+    have b := Int.mul_le_mul_of_nonneg_left yz.2 (show 0 ≤ r by omega)
+    simp only [Int.pow_succ,Int.pow_zero,Int.one_mul]
+    omega
+  · have hn : 0 ≤ -y := by omega
+    have a := Int.mul_le_mul_of_nonneg_right (show -y ≤ r by omega) hn
+    have b := Int.mul_le_mul_of_nonneg_left (show -y ≤ z by omega) (show 0 ≤ r by omega)
+    simp only [Int.neg_mul_neg] at a
+    simp only [Int.pow_succ,Int.pow_zero,Int.one_mul]
+    omega
+
+theorem inset_bound {r x y z : Int} (hr : 0 < r) (hx : -2*r ≤ x ∧ x ≤ 0)
+    (yr : -r ≤ y ∧ y ≤ r) (yz : -z ≤ y ∧ y ≤ z)
+    (sep : (2*r)^2 ≤ x^2 + y^2) : 2*(2*r+x) ≤ z := by
+  have t := transverse_bound yr yz
+  have u := transverse_bound (r := 2*r) (y := x) (z := -x)
+    (by omega) (by omega)
+  apply Int.le_of_mul_le_mul_left _ hr
+  rw [Int.mul_neg,Int.mul_assoc] at u
+  rw [product_square,show (2:Int)^2 = 4 by rfl,show r^2 = r*r by simp [Int.pow_succ]] at sep
+  rw [← Int.mul_assoc r 2, Int.mul_comm r 2,Int.mul_assoc 2 r,Int.mul_add,← Int.mul_assoc r 2 r,Int.mul_comm r 2,
+    Int.mul_assoc 2 r r]
+  omega
+
+theorem quadrant_point {r : Int} {ps : List Point} (ok : check (4*r) r ps = true)
+    (len : ps.length = 4) (i j : Bool) :
+    ∃ p ∈ ps, quadrant r p = (i,j) := by
+  have perm := (quadrant_capacity (Int.le_refl _) ok).resolve_left (by omega)
+  apply List.mem_map.mp
+  apply perm.mem_iff.mpr
+  cases i <;> cases j <;> decide
+
+theorem scaled_unique {r : Int} {ps : List Point} (ok : check (4*r) r ps = true)
+    (len : ps.length = 4) : ps.Perm (corners.map (dilate r)) := by
+  have v := (check_iff _ _ _).mp ok
+  have hr := v.1
+  obtain ⟨a,ma,qa⟩ := quadrant_point ok len false false
+  have ba := v.2.1 a ma
+  obtain ⟨b,mb,qb⟩ := quadrant_point ok len true false
+  have bb := v.2.1 b mb
+  obtain ⟨c,mc,qc⟩ := quadrant_point ok len false true
+  have bc := v.2.1 c mc
+  obtain ⟨d,md,qd⟩ := quadrant_point ok len true true
+  have bd := v.2.1 d md
+  have sab := separate_members v ma mb (by intro eq; rw [eq,qb] at qa; contradiction)
+  have scd := separate_members v mc md (by intro eq; rw [eq,qd] at qc; contradiction)
+  have sac := separate_members v ma mc (by intro eq; rw [eq,qc] at qa; contradiction)
+  have sbd := separate_members v mb md (by intro eq; rw [eq,qd] at qb; contradiction)
+  simp [inside,quadrant] at ba bb bc bd qa qb qc qd
+  unfold separated sqDist at sab scd sac sbd
+  rw [Int.add_comm] at sac sbd
+  have iab := inset_bound (z := a.2+b.2-2*r) hr (sep := sab) (by omega) (by omega) (by omega)
+  have icd := inset_bound (z := 6*r-c.2-d.2) hr (sep := scd) (by omega) (by omega) (by omega)
+  have iac := inset_bound (z := a.1+c.1-2*r) hr (sep := sac) (by omega) (by omega) (by omega)
+  have ibd := inset_bound (z := 6*r-b.1-d.1) hr (sep := sbd) (by omega) (by omega) (by omega)
+  have all : ps.Perm [a,b,c,d] := by
+    have nd : [a,b,c,d].Nodup := by
+      simp [Prod.ext_iff]
+      all_goals omega
+    have sub : [a,b,c,d] ⊆ ps := by
+      intro p hp
+      simp at hp
+      rcases hp with rfl | rfl | rfl | rfl <;> assumption
+    exact ((capacity_cases nd ps sub).resolve_left (by simp [len])).symm
+  suffices [a,b,c,d] = corners.map (dilate r) by rw [← this]; exact all
+  simp only [corners,List.map_cons,List.map_nil,dilate,List.cons.injEq,Prod.ext_iff,
+    Int.mul_one,Int.mul_comm r 3]
+  simp [Prod.ext_iff]
+  all_goals omega
+
 end Packing
