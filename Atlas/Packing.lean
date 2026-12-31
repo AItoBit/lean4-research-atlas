@@ -914,4 +914,143 @@ theorem memo_warm (n : Nat) :
   rw [← memo_count_eq]
   exact memo_repeat _ _ _ _
 
+abbrev Domains := List (List Point)
+
+def domains (s : Int) (todo : List (Nat × Nat)) (ps : List Point) : Domains :=
+  todo.map fun c => (options c).filter (allowed s ps)
+
+def restrictAfter (p : Point) (ds : Domains) : Domains :=
+  ds.map fun xs => xs.filter fun q => decide ((2*1:Int)^2 ≤ sqDist q p)
+
+theorem domains_cons (s : Int) (todo : List (Nat × Nat)) (ps : List Point) (p : Point) :
+    domains s todo (p :: ps) = restrictAfter p (domains s todo ps) := by
+  unfold domains restrictAfter
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro c _
+  simp only [Function.comp_apply,List.filter_filter]
+  apply List.filter_congr
+  intro q _
+  simp only [allowed,List.all_cons,Bool.and_assoc,Bool.and_left_comm,Bool.and_comm]
+
+theorem domains_near (s : Int) (cs : List (Nat × Nat)) (i : Nat)
+    (bound : ∀ c ∈ cs, c.1 ≤ i) (ps : List Point) :
+    domains s cs (nearRow i ps) = domains s cs ps := by
+  apply List.map_congr_left
+  intro c hc
+  apply List.filter_congr
+  intro p hp
+  rw [← allowed_near s (nearRow i ps) hp,nearRow_nested (bound c hc),allowed_near s ps hp]
+
+def domainCount : Domains → Nat
+  | [] => 1
+  | xs :: rest => totalWeight xs (fun p => domainCount (restrictAfter p rest))
+termination_by ds => ds.length
+decreasing_by simp [restrictAfter]
+
+theorem weight_congr {α : Type} (xs : List α) {f g : α → Nat}
+    (eq : ∀ x ∈ xs, f x = g x) : totalWeight xs f = totalWeight xs g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have e := eq x (by simp)
+    have t := ih (fun a ha => eq a (by simp [ha]))
+    unfold totalWeight at *
+    rw [List.foldr_cons,List.foldr_cons,e,t]
+
+def descendingRows (cs : List (Nat × Nat)) :=
+  cs.Pairwise fun a b => b.1 ≤ a.1
+
+theorem domain_suffix (s : Int) (cs : List (Nat × Nat)) (order : descendingRows cs)
+    (ps : List Point) : domainCount (domains s cs ps) = suffixCount s cs ps := by
+  induction cs generalizing ps with
+  | nil => simp [domains,domainCount,suffixCount,sweep]
+  | cons c cs ih =>
+    obtain ⟨le,tail⟩ := List.pairwise_cons.mp order
+    rw [suffix_step]
+    change domainCount (((options c).filter (allowed s ps)) :: domains s cs ps) =
+      totalWeight (((options c).filter (allowed s (nearRow c.1 ps))).map
+        (fun p => p :: nearRow c.1 ps)) (suffixCount s cs)
+    rw [domainCount,weight_map,List.filter_congr (l:=options c)
+      (p:=allowed s (nearRow c.1 ps)) (fun _ hp => allowed_near s ps hp)]
+    apply weight_congr
+    intro p _
+    rw [← domains_near s cs c.1 le ps,← domains_cons,ih tail]
+
+theorem domains_equivalent (s : Int) (cs : List (Nat × Nat)) (order : descendingRows cs)
+    {ps qs : List Point} (same : domains s cs ps = domains s cs qs) :
+    suffixCount s cs ps = suffixCount s cs qs := by
+  rw [← domain_suffix s cs order,← domain_suffix s cs order,same]
+
+theorem initial_descending (n : Nat) :
+    descendingRows (cells (List.range n) n).reverse :=
+  List.pairwise_reverse.mpr (cells_ordered n)
+
+def initialDomains (n : Nat) :=
+  domains (2*(n:Int)+1) (cells (List.range n) n).reverse []
+
+theorem domain_count_eq (n : Nat) : domainCount (initialDomains n) = (optima n).length := by
+  rw [initialDomains,domain_suffix _ _ (initial_descending n),← sweep_count_eq]
+  simp [suffixCount,sweepCount]
+
+theorem restrict_dead (p : Point) {ds : Domains} (h : [] ∈ ds) :
+    [] ∈ restrictAfter p ds := by
+  exact List.mem_map.mpr ⟨[],h,rfl⟩
+
+theorem weight_zero {α : Type} (xs : List α) {f : α → Nat}
+    (h : ∀ x ∈ xs, f x = 0) : totalWeight xs f = 0 := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have t := ih (fun a ha => h a (by simp [ha]))
+    unfold totalWeight at *
+    rw [List.foldr_cons,h x (by simp),t]
+
+theorem domain_dead (ds : Domains) (h : [] ∈ ds) : domainCount ds = 0 := by
+  cases ds with
+  | nil => simp at h
+  | cons xs rest =>
+    rw [domainCount]
+    rcases List.mem_cons.mp h with e | mem
+    · subst xs; rfl
+    · apply weight_zero
+      intro p _
+      exact domain_dead (restrictAfter p rest) (restrict_dead p mem)
+termination_by ds.length
+decreasing_by simp_all [restrictAfter]
+
+def pruneCount : Domains → Nat
+  | [] => 1
+  | xs :: rest =>
+    if rest.any List.isEmpty then 0
+    else totalWeight xs (fun p => pruneCount (restrictAfter p rest))
+termination_by ds => ds.length
+decreasing_by simp [restrictAfter]
+
+theorem prune_exact (ds : Domains) : pruneCount ds = domainCount ds := by
+  cases ds with
+  | nil => rw [pruneCount,domainCount]
+  | cons xs rest =>
+    rw [pruneCount]
+    split
+    · next dead =>
+        obtain ⟨ys,hy,e⟩ := List.any_eq_true.mp dead
+        have eq : ys = [] := by simpa using e
+        subst ys
+        exact (domain_dead _ (List.mem_cons_of_mem _ hy)).symm
+    · rw [domainCount]
+      apply weight_congr
+      intro p _
+      exact prune_exact (restrictAfter p rest)
+termination_by ds.length
+decreasing_by simp [restrictAfter]
+
+theorem pruned_optima (n : Nat) : pruneCount (initialDomains n) = (optima n).length :=
+  (prune_exact _).trans (domain_count_eq n)
+
+theorem boundary_collision :
+    nearRow 0 [(3,1)] ≠ nearRow 0 [(3,2)] ∧
+    domains 5 [(0,0)] [(3,1)] = domains 5 [(0,0)] [(3,2)] ∧
+    domains 5 [(0,0)] [(3,1)] = [[(1,1),(1,2)]] := by decide
+
 end Packing

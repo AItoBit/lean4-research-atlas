@@ -267,9 +267,22 @@ open Packing
   (2*n+1, v, cacheSize cache)
 ```
 
+### Remaining choices and early pruning
+
+Packing.domains_equivalent proves that equal ordered lists of available points for the remaining tiles give equal continuation counts in descending row order. For example, with only tile (0,0) pending in a side-5 square, either center (3,1) or (3,2) leaves exactly (1,1) and (1,2). Packing.boundary_collision checks this example. The existing memoRun still uses center lists.
+
+Packing.domain_dead proves that a single empty list of options anywhere in the remaining tiles rules out every completion. Packing.pruned_optima verifies the resulting counter for all sizes.
+
+```lean
+import Atlas.Packing
+open Packing
+#eval (List.range 5).map fun n => pruneCount (initialDomains n)
+-- [1, 4, 79, 3600, 281571]
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,235 nonblank lines and 624 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,354 nonblank lines and 637 theorem declarations including private lemmas.
 
 ```sh
 lake build
