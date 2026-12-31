@@ -9098,4 +9098,146 @@ theorem outsider_example :
     let c : PrizeDisk := (⟨(1,3),1,by decide⟩,1)
     raceWins [a,b,a,c] (centerRace a b) (centerHit a) = 16 := by decide
 
+theorem first_prefix {α : Type} (p : α → Bool) (w : α → Nat) (pre xs ys : List α)
+    (eq : firstEligible p w xs = firstEligible p w ys) :
+    firstEligible p w (pre ++ xs) = firstEligible p w (pre ++ ys) := by
+  induction pre with
+  | nil => exact eq
+  | cons a pre ih => simp only [List.cons_append,firstEligible,ih]
+
+theorem skip_ineligible {α : Type} (p : α → Bool) (w : α → Nat) (pre xs : List α)
+    (miss : ∀ a ∈ pre, p a = false) :
+    firstEligible p w (pre ++ xs) = firstEligible p w xs := by
+  induction pre with
+  | nil => rfl
+  | cons a pre ih =>
+    have tail := ih (fun b hb => miss b (List.mem_cons_of_mem _ hb))
+    simp [firstEligible,miss a (by simp),tail]
+
+def precedesCenter (xs : List PrizeDisk) (a b : PrizeDisk) :=
+  firstEligible (centerRace a b) (centerHit a) xs
+
+theorem place_precedence (a b x : PrizeDisk) (gs : CenterRows) :
+    precedesCenter (placeDisk x gs).1.flatten a b =
+      precedesCenter (gs.flatten ++ [x]) a b := by
+  unfold precedesCenter
+  induction gs with
+  | nil => rfl
+  | cons row gs ih =>
+    cases row with
+    | nil => simpa [placeDisk] using ih
+    | cons y ys =>
+      rw [placeDisk]
+      split
+      · rename_i same
+        have flag : centerRace a b x = centerRace a b y := by simp [centerRace,same]
+        have score : centerHit a x = centerHit a y := by simp [centerHit,same]
+        simp only [List.flatten_cons,List.cons_append,firstEligible,flag,score]
+        cases h : centerRace a b y with
+        | true => simp
+        | false =>
+          have miss : firstEligible (centerRace a b) (centerHit a) [x] =
+              firstEligible (centerRace a b) (centerHit a) [] := by
+            simp [firstEligible,flag,h]
+          have e := first_prefix _ _ (ys ++ gs.flatten) _ _ miss
+          simpa using e.symm
+      · simp only [List.flatten_cons,List.append_assoc]
+        exact first_prefix _ _ _ _ _ ih
+
+theorem partition_precedence (xs : List PrizeDisk) (a b : PrizeDisk) :
+    precedesCenter (partitionCenters xs).1.flatten a b = precedesCenter xs.reverse a b := by
+  induction xs generalizing a b with
+  | nil => rfl
+  | cons x xs ih =>
+    change precedesCenter (placeDisk x (partitionCenters xs).1).1.flatten a b = _
+    rw [place_precedence,List.reverse_cons]
+    by_cases hit : ∃ t ∈ xs, centerRace a b t = true
+    · obtain ⟨t,ht,yes⟩ := hit
+      have stable (us : List PrizeDisk) (mem : t ∈ us) :
+          precedesCenter (us ++ [x]) a b = precedesCenter us a b := by
+        induction us with
+        | nil => simp at mem
+        | cons z zs hz =>
+          by_cases h : centerRace a b z = true
+          · simp [precedesCenter,firstEligible,h]
+          · have m := (List.mem_cons.mp mem).resolve_left (fun e => h (e ▸ yes))
+            unfold precedesCenter at *
+            simp [firstEligible,h,hz m]
+      rw [stable _ ((partition_perm xs).mem_iff.mpr ht),stable _ (List.mem_reverse.mpr ht),ih]
+    · have miss (us : List PrizeDisk) (p : us.Perm xs) :
+          precedesCenter (us ++ [x]) a b = precedesCenter [x] a b := by
+        apply skip_ineligible
+        intro z hz
+        cases e : centerRace a b z with
+        | false => rfl
+        | true => exact False.elim (hit ⟨z,p.mem_iff.mp hz,e⟩)
+      rw [miss _ (partition_perm xs),miss _ (List.reverse_perm xs)]
+
+def rowBill (scan : List PrizeDisk) (row : List PrizeDisk) (records : List PrizeDisk) :=
+  match row with
+  | [] => 0
+  | a::_ => totalWeight records (precedesCenter scan a)
+
+def discoveryBill (scan : List PrizeDisk) (gs : CenterRows) :=
+  totalWeight gs (fun r => rowBill scan r gs.flatten)
+
+theorem tail_bill (r : List PrizeDisk) (gs : CenterRows) (same : OneCenter r) (apart : ApartCenters r gs.flatten)
+    (t : List PrizeDisk) (ht : t ∈ gs) :
+    rowBill (r ++ gs.flatten) t (r ++ gs.flatten) = rowBill gs.flatten t gs.flatten := by
+  cases t with
+  | nil => rfl
+  | cons a ts =>
+    have ha : a ∈ gs.flatten := List.mem_flatten.mpr ⟨_,ht,by simp⟩
+    unfold rowBill
+    rw [weight_append]
+    have zero : totalWeight r (precedesCenter (r ++ gs.flatten) a) = 0 := by
+      apply weight_zero
+      intro b hb
+      cases r with
+      | nil => simp at hb
+      | cons x xs =>
+        have ne := apart x (by simp) a ha
+        have eq := same x (by simp) b hb
+        have flag : centerRace a b x = true := by simp [centerRace,eq]
+        simp [precedesCenter,firstEligible,flag,centerHit,ne]
+    rw [zero,Nat.zero_add]
+    apply weight_congr
+    intro b hb
+    apply skip_ineligible
+    intro x hx
+    simp [centerRace,apart x hx a ha,apart x hx b hb]
+
+theorem grouped_bill (gs : CenterRows) (ok : CenterGroups gs) (full : FilledRows gs) :
+    discoveryBill gs.flatten gs = rowLoad gs := by
+  induction gs with
+  | nil => rfl
+  | cons r gs ih =>
+    obtain ⟨same,apart,rest⟩ := ok
+    have tail := ih rest (fun t ht => full t (List.mem_cons_of_mem _ ht))
+    have head : rowBill (r ++ gs.flatten) r (r ++ gs.flatten) =
+        r.length + gs.flatten.length := by
+      cases r with
+      | nil => exact False.elim (full [] (by simp) rfl)
+      | cons a rs =>
+        rw [← List.length_append,← weight_one]
+        apply weight_congr
+        intro b _
+        simp [precedesCenter,firstEligible,centerRace,centerHit]
+    have eq := weight_congr gs (tail_bill r gs same apart)
+    unfold discoveryBill totalWeight at *
+    simp only [List.flatten_cons,List.foldr_cons,rowLoad,head,eq,tail]
+
+theorem comparison_decomposition (xs : List PrizeDisk) :
+    discoveryBill xs.reverse (partitionCenters xs).1 =
+      (partitionCenters xs).2 + centerCount xs := by
+  rw [← exact_group_cost,← grouped_bill _ (partition_groups xs) (partition_filled xs)]
+  apply weight_congr
+  intro r _
+  cases r with
+  | nil => rfl
+  | cons a rs =>
+    apply weight_congr
+    intro b _
+    exact (partition_precedence xs a b).symm
+
 end Packing
