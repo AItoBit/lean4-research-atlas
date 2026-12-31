@@ -7104,7 +7104,9 @@ theorem checked_cons (w : List PrizeDisk → Nat) (k : Nat) (x : PrizeDisk)
       checkedSum w (k+1) xs pre + checkedSum w k xs (pre ++ [x]) := by
   by_cases ok : prizeValid pre
   · rw [checked_valid _ _ _ _ ok,checked_valid _ _ _ _ ok,sum_cons_step]
-    simp only [checkedSum,passes_iff,extend_iff ok]
+    have e : canExtend pre x = passesPacking (pre ++ [x]) :=
+      Bool.eq_iff_iff.mpr ((extend_iff ok x).trans (passes_iff _).symm)
+    rw [e,checkedSum]
   · have bad : ¬ prizeValid (pre ++ [x]) := fun h =>
       ok (fraction_sublist h ((List.sublist_append_left pre [x]).map Prod.fst))
     simp [checkedSum,passes_iff,ok,bad]
@@ -7117,10 +7119,14 @@ theorem checked_prefix {w : List PrizeDisk → Nat} (symm : SymmetricScore w)
     checkedSum w k xs a = checkedSum w k xs b := by
   have eq : prizeValid a ↔ prizeValid b := ⟨prize_reorder p,prize_reorder p.symm⟩
   induction xs generalizing k a b with
-  | nil => cases k <;> simp [checkedSum,passes_iff,eq,selectionSum,foldCompatible,symm p]
+  | nil => cases k <;> simp [checkedSum,selectionSum,foldCompatible,symm p,
+      show passesPacking a = passesPacking b from Bool.eq_iff_iff.mpr
+        ((passes_iff a).trans (eq.trans (passes_iff b).symm))]
   | cons x xs ih =>
     cases k with
-    | zero => simp [checkedSum,passes_iff,eq,selectionSum,foldCompatible,symm p]
+    | zero => simp [checkedSum,selectionSum,foldCompatible,symm p,
+      show passesPacking a = passesPacking b from Bool.eq_iff_iff.mpr
+        ((passes_iff a).trans (eq.trans (passes_iff b).symm))]
     | succ k =>
       rw [checked_cons,checked_cons,ih _ p eq]
       have q := p.append_right [x]
@@ -7174,11 +7180,20 @@ theorem winners_permutation {a b : Runs} (p : (expandBlocks a).Perm (expandBlock
   apply block_sum_permutation _ p
   · simp [prizeValid,fractionValid]
   · intro xs ys h
-    rw [prize_move h,h.length_eq]
+    simp only [prize_move h,h.length_eq]
 
 theorem block_reordering {a b : Runs} (p : a.Perm b) (d : Nat) :
     blockWinners a d = blockWinners b d := by
   apply winners_permutation
-  exact p.flatMap (fun x => List.replicate x.2 x.1)
+  induction p with
+  | nil => exact List.Perm.refl _
+  | cons x p ih => exact ih.append_left (List.replicate x.2 x.1)
+  | swap x y xs =>
+    let u := List.replicate y.2 y.1
+    let v := List.replicate x.2 x.1
+    change (u ++ (v ++ expandBlocks xs)).Perm (v ++ (u ++ expandBlocks xs))
+    rw [← List.append_assoc,← List.append_assoc]
+    exact List.perm_append_comm.append_right _
+  | trans p q ih jh => exact ih.trans jh
 
 end Packing
