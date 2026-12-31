@@ -5232,4 +5232,144 @@ theorem weight_beats_count :
     let ps := (c,5) :: mixedCorners.map (fun p => (p,1))
     prizeRepair ps = [(c,5)] ∧ (repairPacking (ps.map Prod.fst)).length = 4 := by decide
 
+def diskKey (a : PrizeDisk) := reduceCenter a.1
+
+def RewardCover (xs ys : List PrizeDisk) : Prop :=
+  ∀ a ∈ xs, ∃ b ∈ ys, diskKey b = diskKey a ∧ a.2 ≤ b.2
+
+theorem prize_keys (xs : List PrizeDisk) :
+    fractionValid (xs.map diskKey) ↔ prizeValid xs := by
+  simpa only [List.map_map,Function.comp_def,diskKey,prizeValid] using
+    reduce_valid (xs.map Prod.fst)
+
+theorem reward_lift {xs ys : List PrizeDisk} (cover : RewardCover xs ys) :
+    ∃ zs, zs ⊆ ys ∧ zs.map diskKey = xs.map diskKey ∧ prize xs ≤ prize zs := by
+  induction xs with
+  | nil => exact ⟨[],by simp,rfl,Nat.le_refl _⟩
+  | cons a xs ih =>
+    obtain ⟨b,hb,eq,le⟩ := cover a (by simp)
+    obtain ⟨zs,sub,keys,score⟩ := ih (fun x hx => cover x (List.mem_cons_of_mem _ hx))
+    refine ⟨b::zs,?_,by simp [eq,keys],?_⟩
+    · intro c hc
+      rcases List.mem_cons.mp hc with rfl | mem
+      · exact hb
+      · exact sub mem
+    · rw [prize_cons,prize_cons]
+      omega
+
+theorem prize_nodup {xs : List PrizeDisk} (ok : prizeValid xs) : xs.Nodup := by
+  induction xs with
+  | nil => simp
+  | cons a xs ih =>
+    apply List.nodup_cons.mpr
+    refine ⟨prize_no_second (a := a) (b := a) rfl ok,ih ?_⟩
+    exact fraction_sublist ok ((List.sublist_cons_self a xs).map Prod.fst)
+
+theorem subset_reorder {α : Type} [DecidableEq α] {xs ys : List α}
+    (nd : xs.Nodup) (sub : xs ⊆ ys) :
+    ∃ zs, zs.Sublist ys ∧ zs.Perm xs := by
+  induction xs generalizing ys with
+  | nil => exact ⟨[],List.nil_sublist _,List.Perm.refl _⟩
+  | cons a xs ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    obtain ⟨ws,perm,_⟩ := expose_member (sub (show a ∈ a::xs by simp))
+    have rest : xs ⊆ ws := by
+      intro x hx
+      have ne : x ≠ a := by intro e; exact fresh (e ▸ hx)
+      exact (List.mem_cons.mp (perm.mem_iff.mp (sub (List.mem_cons_of_mem _ hx)))).resolve_left ne
+    obtain ⟨zs,hz,e⟩ := ih tail rest
+    obtain ⟨us,f,hu⟩ := List.exists_perm_sublist (List.Sublist.cons₂ a hz) perm.symm
+    exact ⟨us,hu,f.trans (e.cons a)⟩
+
+theorem reward_monotone {ps qs : List PrizeDisk} (cover : RewardCover ps qs) :
+    prize (prizeRepair ps) ≤ prize (prizeRepair qs) := by
+  obtain ⟨sub,ok⟩ := prize_feasible ps
+  have c : RewardCover (prizeRepair ps) qs := fun a ha => cover a (sub.subset ha)
+  obtain ⟨zs,subset,eq,le⟩ := reward_lift c
+  have validZ : prizeValid zs := (prize_keys _).mp (by rw [eq]; exact (prize_keys _).mpr ok)
+  obtain ⟨us,hu,f⟩ := subset_reorder (prize_nodup validZ) subset
+  rw [← prize_move f] at le
+  exact Nat.le_trans le (prize_optimal hu (prize_reorder f.symm validZ))
+
+def beatsRecord (a b : PrizeDisk) : Bool :=
+  decide (diskKey b = diskKey a ∧ a.2 < b.2)
+
+def topRecords : List PrizeDisk → List PrizeDisk
+  | [] => []
+  | a::xs =>
+    let tail := topRecords xs
+    if tail.any (beatsRecord a) then tail
+    else a :: tail.filter (fun b => decide (diskKey b ≠ diskKey a))
+
+theorem top_sublist (xs : List PrizeDisk) : (topRecords xs).Sublist xs := by
+  induction xs with
+  | nil => exact List.Sublist.refl _
+  | cons a xs ih =>
+    simp only [topRecords]
+    split
+    · exact .cons a ih
+    · exact .cons₂ a (List.filter_sublist.trans ih)
+
+theorem top_unique (xs : List PrizeDisk) : ((topRecords xs).map diskKey).Nodup := by
+  induction xs with
+  | nil => simp [topRecords]
+  | cons a xs ih =>
+    simp only [topRecords]
+    split
+    · exact ih
+    · rw [List.map_cons,List.nodup_cons]
+      refine ⟨?_,ih.sublist (List.filter_sublist.map diskKey)⟩
+      intro mem
+      obtain ⟨b,hb,eq⟩ := List.mem_map.mp mem
+      exact (of_decide_eq_true (List.mem_filter.mp hb).2) eq
+
+theorem top_cover (xs : List PrizeDisk) : RewardCover xs (topRecords xs) := by
+  induction xs with
+  | nil => intro a h; simp at h
+  | cons a xs ih =>
+    intro x hx
+    simp only [topRecords]
+    split
+    · rename_i hit
+      rcases List.mem_cons.mp hx with rfl | mem
+      · obtain ⟨b,hb,h⟩ := List.any_eq_true.mp hit
+        unfold beatsRecord at h
+        obtain ⟨eq,lt⟩ := of_decide_eq_true h
+        exact ⟨b,hb,eq,Nat.le_of_lt lt⟩
+      · exact ih x mem
+    · rename_i miss
+      rcases List.mem_cons.mp hx with rfl | mem
+      · exact ⟨x,by simp,rfl,Nat.le_refl _⟩
+      obtain ⟨b,hb,eq,le⟩ := ih x mem
+      by_cases same : diskKey b = diskKey a
+      · have bound : b.2 ≤ a.2 := by
+          apply Nat.le_of_not_gt
+          intro lt
+          exact miss (List.any_eq_true.mpr ⟨b,hb,decide_eq_true ⟨same,lt⟩⟩)
+        exact ⟨a,by simp,same.symm.trans eq,Nat.le_trans le bound⟩
+      · exact ⟨b,List.mem_cons_of_mem _ (List.mem_filter.mpr
+          ⟨hb,decide_eq_true same⟩),eq,le⟩
+
+theorem top_optimum (xs : List PrizeDisk) :
+    prize (prizeRepair (topRecords xs)) = prize (prizeRepair xs) := by
+  apply Nat.le_antisymm
+  · apply reward_monotone
+    exact fun a ha => ⟨a,(top_sublist xs).subset ha,rfl,Nat.le_refl _⟩
+  · exact reward_monotone (top_cover xs)
+
+theorem top_repair_original (xs : List PrizeDisk) :
+    (prizeRepair (topRecords xs)).Sublist xs ∧ prizeValid (prizeRepair (topRecords xs)) ∧
+    ∀ ys, ys.Sublist xs → prizeValid ys → prize ys ≤ prize (prizeRepair (topRecords xs)) := by
+  obtain ⟨sub,ok⟩ := prize_feasible (topRecords xs)
+  refine ⟨sub.trans (top_sublist xs),ok,?_⟩
+  rw [top_optimum]
+  exact fun _ h v => prize_optimal h v
+
+theorem top_tie_example :
+    let a : FractionCenter := ⟨(2,2),2,by decide⟩
+    let b : FractionCenter := ⟨(3,3),1,by decide⟩
+    let c : FractionCenter := ⟨(5,5),5,by decide⟩
+    topRecords [(a,7),(b,3),(c,7)] = [(a,7),(b,3)] ∧
+    topRecords [(a,7),(b,3),(c,8)] = [(b,3),(c,8)] := by decide
+
 end Packing
