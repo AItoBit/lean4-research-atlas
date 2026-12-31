@@ -9678,7 +9678,7 @@ theorem reduced_share_exact (m n d : Nat) (h : pairDen m n ∣ d) :
   refine ⟨u*v,?_⟩
   calc
     _ = (pairDen m n * u) * (Nat.gcd (m+n) (2*m*n) * v) :=
-      congrArg₂ Nat.mul hu hv
+      (congrArg (fun x => x * (2*m*n)) hu).trans (congrArg (fun x => pairDen m n * u * x) hv)
     _ = (pairDen m n * Nat.gcd (m+n) (2*m*n)) * (u*v) := by ac_rfl
     _ = _ := by rw [e]
 
@@ -9703,7 +9703,7 @@ theorem merged_scale (k d m n : Nat) (h : pairDen m n ∣ d) :
     mergedCharge (k*d) m n = k * mergedCharge d m n := by
   unfold mergedCharge
   rw [Nat.mul_assoc k d]
-  exact (Nat.mul_div_assoc k (reduced_share_exact m n d h)).symm
+  exact Nat.mul_div_assoc k (reduced_share_exact m n d h)
 
 def reducedMass (d : Nat) : List Nat → Nat
   | [] => 0
