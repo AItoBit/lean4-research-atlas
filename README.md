@@ -21,30 +21,26 @@ The middle column records checked results. The last column lists work remaining 
 | Area | Verified starting point | Next question |
 |---|---|---|
 | Logic | Formula.correct reduces conjunction to a list test | Can repeated atoms be removed without changing evaluation? |
-| Search | A nonempty list attains its maximum | Can a search return a maximizing witness with its score? |
-| Geometry | Packing.optimum_four proves the exact integer-grid maximum | Is the optimal four-center configuration unique up to ordering? |
+| Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
+| Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Flux differences telescope along a chain | Which terms survive on a rectangular grid? |
-| Primes | A finite gap checker accepts and rejects examples | Can a composite witness certify every skipped integer? |
+| Primes | Divisor certificates characterize consecutive primes | Can trial division stop at the square root? |
 | Operators | Commutation descends through a surjective intertwiner | Can the conclusion be restricted to the image without surjectivity? |
 | Approximation | The strict error test is symmetric | Does increasing positive precision preserve rejection? |
-| Graphs | Cut graphs have no triangles and balancing increases the product | Can repeated balancing certify the maximum product for fixed order? |
+| Graphs | Balanced parts uniquely maximize the product up to order | Can we bound all triangle-free graphs? |
 
 ### A first joint project — certified packing search
 
-Take integer centers in a square of side four and radius one. The margin condition leaves nine candidate centers. The four corners of the inner square give a feasible configuration by [Packing.four](Atlas/Packing.lean). A fifth center would refute optimality.
+For a square of side four and unit radius, the integer coordinates lie in {1,2,3}. Choose an inner corner. On each axis isolate its coordinate and group the other two. Each resulting box has squared diameter at most two, so no box holds two centers. With four centers, every box must be occupied. The singleton box forces the chosen corner. Applying this to each corner proves uniqueness up to permutation.
 
-**Verified upper bound.** Split each coordinate into {1,2} and {3}. This gives four boxes. Within a box each coordinate difference has magnitude at most one, so squared distance is at most two. Separation requires at least four. Thus each box holds at most one center. The argument applies to the integer grid only. See Packing.distinct_boxes, Packing.capacity and Packing.optimum_four.
-
-**Verified search rule.** By induction on the list, check_iff identifies acceptance with positive radius, all margins and pairwise separation. The empty list still requires positive radius. Each condition passes to an order-preserving sublist by subset_valid. Consequently prune rules out every extension containing a rejected sublist. This does not establish that a search enumerates all candidates. For fixed centers and radius, larger_square preserves acceptance when the side grows.
-
-**Connections.** Search can maximize the lengths of accepted lists once enumeration is proved complete. Geometry supplies the rejection rule. Graph theory supplies another formulation by connecting conflicting centers and seeking an independent set.
+[The joint theorem](Atlas.lean) proves that the selector returns four centers exactly when its input contains a permutation of the corners. The result requires no assumption that the generator exhausts the grid.
 
 ### Reproduce the baseline
 
-The eight modules and Atlas.lean contain 230 nonblank lines and 27 theorem declarations including private lemmas.
+The eight modules and Atlas.lean contain 498 nonblank lines and 51 theorem declarations including private lemmas.
 
 ```sh
 lake build
 grep -h . Atlas/*.lean Atlas.lean | wc -l
-grep -hE '^(private )?theorem ' Atlas/*.lean | wc -l
+grep -hE '^(private )?theorem ' Atlas/*.lean Atlas.lean | wc -l
 ```

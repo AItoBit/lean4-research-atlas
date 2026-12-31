@@ -71,25 +71,29 @@ theorem larger_square {s t r : Int} {ps : List Point}
   simp only [inside, decide_eq_true_eq] at b ⊢
   omega
 
-def box (p : Point) : Bool × Bool :=
-  (decide (p.1 = 3), decide (p.2 = 3))
+def cornerBox (c p : Point) : Bool × Bool :=
+  (decide (p.1 = c.1), decide (p.2 = c.2))
 
 private theorem small_square (x : Int) (h : -1 ≤ x ∧ x ≤ 1) : x^2 ≤ 1 := by
   have cases : x = -1 ∨ x = 0 ∨ x = 1 := by omega
   rcases cases with rfl | rfl | rfl <;> decide
 
-theorem box_ne {p q : Point} (hp : inside 4 1 p = true)
-    (hq : inside 4 1 q = true) (h : separated 1 p q) : box p ≠ box q := by
+def Corner (c : Point) : Prop :=
+  (c.1 = 1 ∨ c.1 = 3) ∧ (c.2 = 1 ∨ c.2 = 3)
+
+theorem box_ne {c : Point} (hc : Corner c) {p q : Point} (hp : inside 4 1 p = true)
+    (hq : inside 4 1 q = true) (h : separated 1 p q) : cornerBox c p ≠ cornerBox c q := by
   intro eq
-  simp [box] at eq
+  simp [cornerBox] at eq
+  unfold Corner at hc
   simp only [inside, decide_eq_true_eq] at hp hq
   have a := small_square (p.1 - q.1) (by omega)
   have b := small_square (p.2 - q.2) (by omega)
   change 4 ≤ (p.1 - q.1)^2 + (p.2 - q.2)^2 at h
   omega
 
-theorem distinct_boxes {ps : List Point} (h : valid 4 1 ps) :
-    (ps.map box).Nodup := by
+theorem distinct_boxes {c : Point} (hc : Corner c) {ps : List Point} (h : valid 4 1 ps) :
+    (ps.map (cornerBox c)).Nodup := by
   induction ps with
   | nil => simp
   | cons p ps ih =>
@@ -100,12 +104,12 @@ theorem distinct_boxes {ps : List Point} (h : valid 4 1 ps) :
     refine ⟨?_, ih ⟨hr, bounds.2, pairs.2⟩⟩
     intro mem
     obtain ⟨q, hq, eq⟩ := List.mem_map.mp mem
-    exact box_ne bounds.1 (bounds.2 q hq) (pairs.1 q hq) eq.symm
+    exact box_ne hc bounds.1 (bounds.2 q hq) (pairs.1 q hq) eq.symm
 
-theorem capacity {α : Type} [DecidableEq α] {xs : List α}
-    (nd : xs.Nodup) (ys : List α) (sub : xs ⊆ ys) : xs.length ≤ ys.length := by
+theorem capacity_cases {α : Type} [DecidableEq α] {xs : List α}
+    (nd : xs.Nodup) (ys : List α) (sub : xs ⊆ ys) : xs.length < ys.length ∨ xs.Perm ys := by
   induction xs generalizing ys with
-  | nil => simp
+  | nil => cases ys <;> simp
   | cons x xs ih =>
     obtain ⟨fresh, tail⟩ := List.nodup_cons.mp nd
     have mem : x ∈ ys := sub (by simp)
@@ -114,23 +118,76 @@ theorem capacity {α : Type} [DecidableEq α] {xs : List α}
       have ne : y ≠ x := by intro e; exact fresh (e ▸ hy)
       exact (List.mem_erase_of_ne ne).mpr (sub (List.mem_cons_of_mem _ hy))
     have bound := ih tail _ rest
-    rw [List.length_erase_of_mem mem] at bound
-    have pos := List.length_pos_of_mem mem
-    simp only [List.length_cons]
-    omega
+    rcases bound with lt | perm
+    · left
+      rw [List.length_erase_of_mem mem] at lt
+      simp only [List.length_cons]
+      omega
+    · exact Or.inr ((perm.cons x).trans (List.perm_cons_erase mem).symm)
 
-theorem upper_four {ps : List Point} (h : check 4 1 ps = true) : ps.length ≤ 4 := by
-  let boxes := [(false,false),(false,true),(true,false),(true,true)]
-  have all : ps.map box ⊆ boxes := by
+def boxes := [(false,false),(false,true),(true,false),(true,true)]
+
+theorem box_capacity {ps : List Point} (h : check 4 1 ps = true)
+    {c : Point} (hc : Corner c) :
+    ps.length < 4 ∨ (ps.map (cornerBox c)).Perm boxes := by
+  have all : ps.map (cornerBox c) ⊆ boxes := by
     rintro ⟨a,b⟩ _
     cases a <;> cases b <;> decide
-  have bound := capacity (distinct_boxes ((check_iff 4 1 ps).mp h)) boxes all
+  have bound := capacity_cases (distinct_boxes hc ((check_iff 4 1 ps).mp h)) boxes all
   rw [List.length_map] at bound
   exact bound
+
+theorem upper_four {ps : List Point} (h : check 4 1 ps = true) : ps.length ≤ 4 := by
+  rcases box_capacity h (c := (3,3)) (by unfold Corner; decide) with lt | perm
+  · exact Nat.le_of_lt lt
+  · have eq := perm.length_eq
+    rw [List.length_map] at eq
+    exact Nat.le_of_eq eq
 
 theorem optimum_four :
     (∃ ps, check 4 1 ps = true ∧ ps.length = 4) ∧
     ∀ ps, check 4 1 ps = true → ps.length ≤ 4 :=
   ⟨⟨_, four, rfl⟩, fun _ h => upper_four h⟩
+
+
+theorem forced_corner {ps : List Point} (h : check 4 1 ps = true)
+    (len : ps.length = 4) {c : Point} (hc : Corner c) : c ∈ ps := by
+  have perm := (box_capacity h hc).resolve_left (by omega)
+  have mem := perm.mem_iff.mpr (show (true,true) ∈ boxes by decide)
+  obtain ⟨p,hp,eq⟩ := List.mem_map.mp mem
+  simp [cornerBox] at eq
+  exact (Prod.ext eq.1 eq.2 : p = c) ▸ hp
+
+def corners : List Point := [(1,1),(3,1),(1,3),(3,3)]
+
+theorem unique_four {ps : List Point} (h : check 4 1 ps = true)
+    (len : ps.length = 4) : ps.Perm corners := by
+  have sub : corners ⊆ ps := by
+    intro p hp
+    apply forced_corner h len
+    simp [corners] at hp
+    rcases hp with rfl | rfl | rfl | rfl <;> unfold Corner <;> decide
+  have nd : corners.Nodup := by decide
+  exact ((capacity_cases nd ps sub).resolve_left (by rw [len]; decide)).symm
+
+theorem sqDist_comm (p q : Point) : sqDist p q = sqDist q p := by
+  unfold sqDist
+  rw [show p.1 - q.1 = -(q.1 - p.1) by omega,
+      show p.2 - q.2 = -(q.2 - p.2) by omega]
+  simp [Int.pow_succ, Int.neg_mul_neg]
+
+theorem reorder {xs ys : List Point} (perm : xs.Perm ys) (s r : Int)
+    (h : check s r xs = true) : check s r ys = true := by
+  obtain ⟨hr, bounds, pairs⟩ := (check_iff s r xs).mp h
+  apply (check_iff s r ys).mpr
+  refine ⟨hr, fun p hp => bounds p (perm.mem_iff.mpr hp), perm.pairwise pairs ?_⟩
+  intro p q hpq
+  unfold separated
+  rw [sqDist_comm]
+  exact hpq
+
+theorem optimal_iff (ps : List Point) :
+    check 4 1 ps = true ∧ ps.length = 4 ↔ ps.Perm corners :=
+  ⟨fun h => unique_four h.1 h.2, fun p => ⟨reorder p.symm 4 1 four, p.length_eq⟩⟩
 
 end Packing
