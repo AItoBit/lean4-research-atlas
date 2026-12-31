@@ -3021,16 +3021,104 @@ theorem search_suffix {α : Type} [DecidableEq α] (label : Point → α)
   rw [← shortageSearch_eq] at found
   exact visit_skip _ _ _ _ _ found
 
+def deficient {α : Type} [DecidableEq α] (label : Point → α) (rows : Domains) :=
+  decide ((rowUnion label rows).length < rows.length)
+
+theorem union_append_lower {α : Type} [DecidableEq α] (label : Point → α)
+    (chosen extra : Domains) :
+    (rowUnion label chosen).length ≤ (rowUnion label (chosen ++ extra)).length := by
+  apply union_minimal
+  intro xs hx
+  exact union_confined label (chosen ++ extra) xs (List.mem_append.mpr (Or.inl hx))
+
+theorem safe_extension {α : Type} [DecidableEq α] (label : Point → α)
+    (chosen todo : Domains)
+    (safe : chosen.length + todo.length ≤ (rowUnion label chosen).length)
+    {extra : Domains} (sub : extra.Sublist todo) :
+    deficient label (chosen ++ extra) = false := by
+  have a := union_append_lower label chosen extra
+  have b := sub.length_le
+  unfold deficient
+  rw [List.length_append]
+  exact decide_eq_false (by omega)
+
+def remainingSearch {α : Type} [DecidableEq α] (label : Point → α)
+    (todo chosen : Domains) :=
+  ((selections todo).map (fun extra => chosen ++ extra)).find? (deficient label)
+
+theorem safe_branch {α : Type} [DecidableEq α] (label : Point → α)
+    (todo chosen : Domains)
+    (safe : chosen.length + todo.length ≤ (rowUnion label chosen).length) :
+    remainingSearch label todo chosen = none := by
+  apply List.find?_eq_none.mpr
+  intro rows mem
+  obtain ⟨extra,h,rfl⟩ := List.mem_map.mp mem
+  rw [safe_extension label chosen todo safe (selection_sound h)]
+  decide
+
+theorem remaining_split {α : Type} [DecidableEq α] (label : Point → α)
+    (xs : List Point) (todo chosen : Domains) :
+    remainingSearch label (xs :: todo) chosen =
+      (remainingSearch label todo chosen).or (remainingSearch label todo (chosen ++ [xs])) := by
+  unfold remainingSearch
+  simp only [selections,List.map_append,List.find?_append,List.map_map,Function.comp_def,
+    List.append_assoc,List.singleton_append]
+
+def branchSearch {α : Type} [DecidableEq α] (label : Point → α) :
+    Domains → Domains → Option Domains × Nat
+  | [], chosen => (if deficient label chosen then some chosen else none,1)
+  | xs :: todo, chosen =>
+    if chosen.length + (xs :: todo).length ≤ (rowUnion label chosen).length then (none,1)
+    else
+      let left := branchSearch label todo chosen
+      match left.1 with
+      | some rows => (some rows,left.2+1)
+      | none =>
+        let right := branchSearch label todo (chosen ++ [xs])
+        (right.1,left.2+right.2+1)
+
+theorem branch_exact {α : Type} [DecidableEq α] (label : Point → α)
+    (todo chosen : Domains) :
+    (branchSearch label todo chosen).1 = remainingSearch label todo chosen := by
+  induction todo generalizing chosen with
+  | nil => simp [branchSearch,remainingSearch,selections,List.find?]
+  | cons xs todo ih =>
+    rw [branchSearch]
+    split
+    · next safe => exact (safe_branch label _ _ safe).symm
+    · rw [remaining_split,← ih,← ih]
+      dsimp only; cases (branchSearch label todo chosen).1 <;> rfl
+
+theorem branch_bounds {α : Type} [DecidableEq α] (label : Point → α)
+    (todo chosen : Domains) :
+    1 ≤ (branchSearch label todo chosen).2 ∧
+    (branchSearch label todo chosen).2 + 1 ≤ 2^(todo.length+1) := by
+  induction todo generalizing chosen with
+  | nil => exact ⟨by simp [branchSearch],by simp [branchSearch]⟩
+  | cons xs todo ih =>
+    have l := ih chosen
+    have r := ih (chosen ++ [xs])
+    rw [branchSearch,List.length_cons,Nat.pow_succ]
+    split
+    · simp only; omega
+    · dsimp only; cases (branchSearch label todo chosen).1 <;> simp only <;> omega
+
+theorem branch_first {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
+    (branchSearch label ds []).1 = findShortage label ds := by
+  rw [branch_exact]
+  simp [remainingSearch,findShortage,deficient]
+  rfl
+
 def scanCapacity {α : Type} [DecidableEq α] (limit : Nat) (label : Point → α)
     (ds : Domains) : Option Domains :=
   if (rowUnion label ds).length < ds.length then some ds
-  else if ds.length ≤ limit then (shortageSearch label ds).1 else none
+  else if ds.length ≤ limit then (branchSearch label ds []).1 else none
 
 theorem scan_sound {α : Type} [DecidableEq α] {limit : Nat} {label : Point → α}
     {ds rows : Domains} (hit : scanCapacity limit label ds = some rows) :
     rows.Sublist ds ∧ (rowUnion label rows).length < rows.length := by
   unfold scanCapacity at hit
-  rw [shortageSearch_eq] at hit
+  rw [branch_first] at hit
   split at hit
   · next short =>
       have eq := Option.some.inj hit
@@ -3044,7 +3132,7 @@ theorem scan_complete {α : Type} [DecidableEq α] {limit : Nat} {label : Point 
     {ds : Domains} (small : ds.length ≤ limit) {pool : List α}
     (over : overloaded label pool ds = true) : (scanCapacity limit label ds).isSome = true := by
   unfold scanCapacity
-  rw [shortageSearch_eq]
+  rw [branch_first]
   split
   · rfl
   · exact (shortage_iff label ds).mpr ⟨pool,over⟩
@@ -3112,5 +3200,64 @@ theorem twoSeats_search (front : Domains) :
 theorem crowded_search_cost :
     shortageSearch (blockLabel (0,0)) crowdedRows =
       (some (List.replicate 3 [(0,0),(1,0),(4,0),(5,0)]),15) := by decide
+
+theorem closed_cost {α : Type} [DecidableEq α] (label : Point → α)
+    (todo chosen : Domains)
+    (safe : chosen.length + todo.length ≤ (rowUnion label chosen).length) :
+    branchSearch label todo chosen = (none,1) := by
+  cases todo with
+  | nil =>
+    have e := safe_extension label chosen [] safe (List.Sublist.refl [])
+    rw [List.append_nil] at e
+    simp [branchSearch,e]
+  | cons xs todo => rw [branchSearch,if_pos safe]
+
+theorem abundant_cost {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains)
+    (large : ∀ xs ∈ ds, ds.length ≤ (rowUnion label [xs]).length) :
+    branchSearch label ds [] = (none,2*ds.length+1) := by
+  induction ds with
+  | nil => rfl
+  | cons xs ds ih =>
+    have left := ih (fun ys hy => Nat.le_trans (Nat.le_succ _) (large ys (by simp [hy])))
+    have size := large xs (by simp)
+    have right := closed_cost label ds [xs] (by simp only [List.length_cons,List.length_nil] at *; omega)
+    have no : ¬ (([] : Domains).length + (xs :: ds).length ≤ (rowUnion label []).length) := by
+      simp [rowUnion,uniqueLabels]
+    rw [branchSearch,if_neg no]
+    simp only [left,List.nil_append,right,List.length_cons]
+    congr 1
+
+theorem abundant_miss {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains)
+    (large : ∀ xs ∈ ds, ds.length ≤ (rowUnion label [xs]).length) :
+    shortageSearch label ds = (none,2^ds.length) := by
+  have miss : (shortageSearch label ds).1 = none := by
+    rw [shortageSearch_eq,← branch_first,abundant_cost label ds large]
+  exact Prod.ext miss (search_miss_cost label ds miss)
+
+theorem unique_fixed {α : Type} [DecidableEq α] {xs : List α} (nd : xs.Nodup) :
+    uniqueLabels xs = xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    rw [uniqueLabels,ih tail,if_neg fresh]
+
+def fullSeats (n : Nat) := List.replicate n (seatLine n)
+
+theorem fullSeats_large (n : Nat) :
+    ∀ xs ∈ fullSeats n, (fullSeats n).length ≤ (rowUnion id [xs]).length := by
+  intro xs h
+  have eq := (List.mem_replicate.mp h).2
+  rw [eq]
+  simp only [fullSeats,List.length_replicate,rowUnion,List.flatten_cons,List.flatten_nil,
+    List.append_nil,List.map_id,unique_fixed (spaced_unique (seatLine_spaced n))]
+  simp [seatLine]
+
+theorem fullSeats_comparison (n : Nat) :
+    branchSearch id (fullSeats n) [] = (none,2*n+1) ∧
+    shortageSearch id (fullSeats n) = (none,2^n) := by
+  have a := abundant_cost id _ (fullSeats_large n)
+  have b := abundant_miss id _ (fullSeats_large n)
+  simpa only [fullSeats,List.length_replicate] using And.intro a b
 
 end Packing

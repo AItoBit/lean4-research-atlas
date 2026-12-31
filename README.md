@@ -442,7 +442,7 @@ For crowdedRows, limit 4 finds the three competing lists. Limit 3 skips the exha
 
 ### Searching without materializing the power set
 
-Packing.scanCapacity now calls shortageSearch in its bounded search phase. The preceding global check and size limit are unchanged. Packing.shortageSearch_eq proves the result is identical to the first certificate from findShortage. The depth-first traversal tests the branch omitting the current list first. A successful suffix search therefore skips all alternatives involving earlier lists.
+Packing.shortageSearch is the streaming reference for the bounded search phase. The preceding global check and size limit are unchanged. Packing.shortageSearch_eq proves the result is identical to the first certificate from findShortage. The depth-first traversal tests the branch omitting the current list first. A successful suffix search therefore skips all alternatives involving earlier lists.
 
 The second output counts tested subsets, including the empty subset. It excludes traversal overhead and the work per test. Packing.twoSeats_search proves a cost of eight tests for any prefix followed by twoSeats. Packing.search_miss_cost proves the worst case of 2^n tests when no pool is overloaded.
 
@@ -455,9 +455,15 @@ open Packing
 -- 4096
 ```
 
+### Closing safe branches
+
+Packing.scanCapacity uses branchSearch after the global check and size limit. If the selected rows already offer at least as many distinct labels as the total of selected and undecided rows, no extension can exhibit a shortage. This only rules out capacity certificates in that branch. It does not imply a feasible placement. Packing.branch_first proves that the first certificate agrees with exhaustive search.
+
+Packing.fullSeats_comparison treats n copies of n separated seats. Both methods return no shortage. The new traversal visits exactly 2n+1 nodes, while the reference tests 2^n subsets. For n = 12 these counts are 25 and 4,096. A node may recompute a label union, so this comparison gives no runtime ratio. The general upper bound remains exponential.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,102 nonblank lines and 869 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,232 nonblank lines and 882 theorem declarations including private lemmas.
 
 ```sh
 lake build
