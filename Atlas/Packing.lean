@@ -7367,4 +7367,108 @@ theorem empty_reward_guard :
     prepareRuns bs = [(a,1000000)] ∧ blockWinners (prepareRuns bs) 0 = 1000000 := by
   decide
 
+theorem unbeaten_spec (xs : List PrizeDisk) (a : PrizeDisk) :
+    unbeaten xs a = true ↔ ∀ b ∈ xs, diskKey b = diskKey a → b.2 ≤ a.2 := by
+  simp only [unbeaten,List.all_eq_true,decide_eq_true_eq]
+
+theorem elite_cover (xs : List PrizeDisk) : RewardCover xs (elite xs) := by
+  induction xs with
+  | nil => intro a h; simp at h
+  | cons x xs ih =>
+    intro a ha
+    by_cases keep : unbeaten (x::xs) a = true
+    · exact ⟨a,List.mem_filter.mpr ⟨ha,keep⟩,rfl,Nat.le_refl _⟩
+    have tail : ∃ t ∈ xs, diskKey t = diskKey a ∧ a.2 ≤ t.2 := by
+      rcases List.mem_cons.mp ha with hx | h
+      · subst a
+        apply Classical.byContradiction
+        intro no
+        apply keep
+        apply (unbeaten_spec _ _).mpr
+        intro b hb key
+        rcases List.mem_cons.mp hb with rfl | m
+        · exact Nat.le_refl _
+        · exact Nat.le_of_not_gt (fun lt => no ⟨b,m,key,Nat.le_of_lt lt⟩)
+      · exact ⟨a,h,rfl,Nat.le_refl _⟩
+    obtain ⟨t,ht,kt,le⟩ := tail
+    obtain ⟨b,hb,kb,lt⟩ := ih t ht
+    obtain ⟨mem,good⟩ := List.mem_filter.mp hb
+    have localMax := (unbeaten_spec xs b).mp good
+    have key := kb.trans kt
+    have bound := Nat.le_trans le lt
+    by_cases better : diskKey x = diskKey b ∧ b.2 < x.2
+    · refine ⟨x,List.mem_filter.mpr ⟨by simp,?_⟩,better.1.trans key,
+        Nat.le_trans bound (Nat.le_of_lt better.2)⟩
+      apply (unbeaten_spec _ _).mpr
+      intro c hc kc
+      rcases List.mem_cons.mp hc with rfl | m
+      · exact Nat.le_refl _
+      · exact Nat.le_trans (localMax c m (kc.trans better.1)) (Nat.le_of_lt better.2)
+    · refine ⟨b,List.mem_filter.mpr ⟨List.mem_cons_of_mem _ mem,?_⟩,key,bound⟩
+      apply (unbeaten_spec _ _).mpr
+      intro c hc kc
+      rcases List.mem_cons.mp hc with rfl | m
+      · exact Nat.le_of_not_gt (fun h => better ⟨kc,h⟩)
+      · exact localMax c m kc
+
+theorem unbeaten_cover {xs ys : List PrizeDisk} (cov : RewardCover xs ys)
+    {a : PrizeDisk} (h : unbeaten ys a = true) : unbeaten xs a = true := by
+  apply (unbeaten_spec _ _).mpr
+  intro b hb key
+  obtain ⟨c,hc,k,le⟩ := cov b hb
+  exact Nat.le_trans le ((unbeaten_spec _ _).mp h c hc (k.trans key))
+
+theorem unbeaten_elite (xs : List PrizeDisk) (a : PrizeDisk) :
+    unbeaten (elite xs) a = unbeaten xs a := by
+  apply Bool.eq_iff_iff.mpr
+  exact ⟨unbeaten_cover (elite_cover xs),unbeaten_subset List.filter_sublist.subset⟩
+
+theorem unbeaten_append (xs ys : List PrizeDisk) (a : PrizeDisk) :
+    unbeaten (xs ++ ys) a = (unbeaten xs a && unbeaten ys a) := by
+  simp [unbeaten,List.all_append]
+
+theorem elite_partitions (xs ys : List PrizeDisk) :
+    elite (elite xs ++ elite ys) = elite (xs ++ ys) := by
+  have eq : unbeaten (elite xs ++ elite ys) = unbeaten (xs ++ ys) := by
+    funext a
+    simp only [unbeaten_append,unbeaten_elite]
+  unfold elite at *
+  rw [eq,List.filter_append,List.filter_append,List.filter_filter,List.filter_filter]
+  have left : (fun a => unbeaten (xs ++ ys) a && unbeaten xs a) = unbeaten (xs ++ ys) := by
+    funext a
+    rw [unbeaten_append]
+    cases unbeaten xs a <;> simp
+  have right : (fun a => unbeaten (xs ++ ys) a && unbeaten ys a) = unbeaten (xs ++ ys) := by
+    funext a
+    rw [unbeaten_append]
+    cases unbeaten ys a <;> simp
+  rw [left,right]
+
+theorem prepare_partitions (xs ys : Runs) :
+    prepareRuns (prepareRuns xs ++ prepareRuns ys) = prepareRuns (xs ++ ys) := by
+  apply (compact_canonical _ _).mpr
+  rw [elite_expansion,elite_expansion,expand_append,expand_append,
+    prepare_expansion,prepare_expansion,elite_partitions]
+
+def RunTree.prune : RunTree → Runs
+  | .chunk xs => prepareRuns xs
+  | .fork l r => prepareRuns (l.prune ++ r.prune)
+
+theorem RunTree.prune_correct (t : RunTree) : t.prune = prepareRuns t.input := by
+  induction t with
+  | chunk => rfl
+  | fork l r hl hr => rw [prune,hl,hr,prepare_partitions,input]
+
+theorem RunTree.prune_size (t : RunTree) : t.prune.length ≤ t.input.length := by
+  rw [t.prune_correct]
+  exact prepare_size _
+
+theorem RunTree.prune_value (t : RunTree) (d : Nat) :
+    bonusValue (blockSupport t.prune) d = bonusValue (blockSupport t.input) d := by
+  rw [t.prune_correct,prepare_value]
+
+theorem RunTree.prune_winners (t : RunTree) (d : Nat) :
+    blockWinners t.prune d = blockWinners t.input d := by
+  rw [t.prune_correct,prepare_winners]
+
 end Packing

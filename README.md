@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Filtering compressed records preserves optimal counts | Can we combine independently filtered partitions? |
+| Geometry | Hierarchical filtering agrees with one global pass | Can sorted summaries reduce comparisons at joins? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -829,9 +829,15 @@ At a single center, consider four blocks with (reward, copies) equal to (7, 4000
 
 The procedure `prepareRuns` compares records against positive-count blocks, then merges consecutive identical survivors. Theorems `prepare_fixed` and `prepare_size` show that a second pass leaves the result unchanged and that the number of blocks cannot grow. For any natural bonus, `prepare_value` and `prepare_winners` establish preservation of the optimum and its multiplicity. Comparing each block with the support may still take quadratically many comparisons in the number of blocks.
 
+### Filtering across partitions
+
+At one center the left partition contains rewards 3 and 7, while the right contains 7 and 9. Local filtering keeps 7 on the left and 9 on the right. The join must compare them again to remove the 7. If the right partition instead contains only a 7, both copies of 7 must survive.
+
+Theorem `elite_cover` supplies a surviving witness for every input record. Consequently, every comparison against an outside record has the same outcome before and after local filtering. Theorem `prepare_partitions` lifts this observation to compressed blocks. By induction on the ordered tree, `RunTree.prune_correct` proves equality of the final block lists for hierarchical and single-pass preparation. Tree depth and partition boundaries can change freely while leaf order stays fixed.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,754 nonblank lines and 1,422 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,846 nonblank lines and 1,433 theorem declarations including private lemmas.
 
 ```sh
 lake build
