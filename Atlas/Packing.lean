@@ -6701,7 +6701,7 @@ theorem seven_locations_sharp {a b c : Nat} (pa : 0 < a) (ab : a < b) (bc : b < 
   have len : (prescribedDisks a b c).length = 7 := rfl
   refine ⟨Nat.le_antisymm ?_ lo,ties⟩
   rw [List.length_map]
-  exact hi.trans (Nat.le_of_eq len)
+  exact Nat.le_trans hi (Nat.le_of_eq len)
 
 theorem duplicate_tally_change :
     let xs : List PrizeDisk := [(⟨(2,2),2,by decide⟩,7),(⟨(5,5),5,by decide⟩,7)]
