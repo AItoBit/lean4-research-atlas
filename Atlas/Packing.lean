@@ -7753,7 +7753,13 @@ theorem place_profile (a : PrizeDisk) (gs : CenterRows) (h : FilledRows gs) :
     | nil => exact False.elim (h [] (by simp) rfl)
     | cons x xs =>
       rw [placeDisk]
-      split <;> simp only [List.length_cons] <;> omega
+      split
+      · exact Or.inr ⟨rfl,Nat.le_refl _,Nat.succ_le_succ (Nat.zero_le _)⟩
+      · simp only [List.length_cons]
+        rcases ih with ⟨more,cost⟩ | ⟨same,pos,cap⟩
+        · exact Or.inl ⟨congrArg Nat.succ more,congrArg Nat.succ cost⟩
+        · exact Or.inr ⟨congrArg Nat.succ same,Nat.succ_le_succ (Nat.zero_le _),
+            Nat.succ_le_succ cap⟩
 
 theorem place_fresh (a : PrizeDisk) (gs : CenterRows) (h : FilledRows gs)
     (fresh : diskKey a ∉ gs.flatten.map diskKey) :
@@ -7791,7 +7797,7 @@ theorem opening_twice (k : Nat) : 2 * openingCost k + k = k*k := by
   induction k with
   | zero => rfl
   | succ k ih =>
-    rw [openingCost,Nat.succ_mul,Nat.mul_succ]
+    rw [openingCost,Nat.succ_mul k (k+1),Nat.mul_succ k k]
     omega
 
 theorem partition_budget (xs : List PrizeDisk) :
