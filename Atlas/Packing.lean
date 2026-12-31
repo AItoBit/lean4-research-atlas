@@ -8614,7 +8614,7 @@ theorem multiplicity_orders (xs : List PrizeDisk) (c : Nat) :
       ((rowOrders (centerCount xs) (partitionCenters xs).1).filter
         (fun hs => decide (c = rowLoad hs - centerCount xs))).length := by
   unfold costMultiplicity groupingCosts centerCount
-  rw [weight_map,← weight_one,weight_filter]
+  rw [weight_map,← weight_one (List.filter _ _),weight_filter]
   simp
 
 theorem multiplicity_positive (xs : List PrizeDisk) (c : Nat) :
