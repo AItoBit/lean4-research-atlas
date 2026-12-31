@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | A persistent log assembles verified repairs in linear traversal work | Can the log roll back to a chosen verified position? |
+| Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -213,9 +213,13 @@ The function logRepairs prepends nonempty verified pieces and skips immediate fa
 
 The traversal model counts entries in left operands of list append across the three lists. With n equal pieces of size s, repeated prefix appends cost s n(n-1)/2 entries. Flattening the log once costs s n entries. For 100 pieces of size five these counts are 24750 and 500. The model excludes verification, log management, allocation and elapsed time.
 
+### Rollback by input position
+
+With table #[2,3], the row [4,5,9] has claims [drop 0, keep, drop 1]. Cutting after two inputs retains output [5]. Cutting after one retains no output. The theorem rollback_spec identifies the entire checkpoint after a cut. rollback_restore proves that replaying the discarded inputs and claims restores the original output. Computing the size still scans the input lists.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,511 nonblank lines and 549 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,605 nonblank lines and 562 theorem declarations including private lemmas.
 
 ```sh
 lake build

@@ -4817,5 +4817,116 @@ theorem log_replicate (piece : RowCheckpoint table) (n : Nat) :
     rw [List.replicate_succ,flattenWork,List.map_cons,List.sum_cons,Nat.succ_mul]
     exact (congrArg (payloadSize piece + ·) ih).trans (Nat.add_comm _ _)
 
+theorem take_valid (ok : checkClaims table xs cs = true) (n : Nat) :
+    checkClaims table (xs.take n) (cs.take n) = true := by
+  induction xs generalizing cs n with
+  | nil => cases cs <;> simp_all [checkClaims]
+  | cons x xs ih =>
+    cases cs with
+    | nil => simp [checkClaims] at ok
+    | cons c cs =>
+      simp only [checkClaims,Bool.and_eq_true] at ok
+      cases n with
+      | zero => rfl
+      | succ k => simp [checkClaims,ok.1,ih ok.2 k]
+
+def trimRow (a : RowCheckpoint table) (n : Nat) :=
+  checkpointOfValid (take_valid (checkpoint_valid a) n)
+
+theorem trim_inputs (a : RowCheckpoint table) (n : Nat) :
+    (trimRow a n).inputs = a.inputs.take n := rfl
+
+theorem trim_claims (a : RowCheckpoint table) (n : Nat) :
+    (trimRow a n).claims = a.claims.take n := rfl
+
+theorem trim_twice (a : RowCheckpoint table) (m n : Nat) :
+    trimRow (trimRow a m) n = trimRow a (min n m) := by
+  apply checkpoint_ext <;> simp [trim_inputs,trim_claims,List.take_take,Nat.min_comm]
+
+theorem trim_full (a : RowCheckpoint table) {n : Nat} (h : a.inputs.length ≤ n) :
+    trimRow a n = a := by
+  apply checkpoint_ext
+  · exact List.take_of_length_le h
+  · rw [trim_claims]
+    apply List.take_of_length_le; rw [claims_length (checkpoint_valid a)]; exact h
+
+theorem trim_restore (a : RowCheckpoint table) (n : Nat) :
+    resumeRow (trimRow a n) (a.inputs.drop n) (a.claims.drop n) = some a.output := by
+  rw [resumeRow_eq,trim_inputs,trim_claims,List.take_append_drop,List.take_append_drop]
+  exact a.certified
+
+theorem trim_older (a b : RowCheckpoint table) {n : Nat} (h : n ≤ a.inputs.length) :
+    trimRow (joinRows a b) n = trimRow a n := by
+  apply checkpoint_ext
+  · exact List.take_append_of_le_length h
+  · have hc := claims_length (checkpoint_valid a)
+    simp only [trim_claims,joinRows]
+    exact List.take_append_of_le_length (by omega)
+
+theorem trim_newer (a b : RowCheckpoint table) (k : Nat) :
+    trimRow (joinRows a b) (a.inputs.length + k) = joinRows a (trimRow b k) := by
+  apply checkpoint_ext
+  · exact List.take_append k
+  · rw [trim_claims,← claims_length (checkpoint_valid a)]
+    exact List.take_append k
+
+def dropNewest : RepairLog table → Nat → RepairLog table
+  | [], _ => []
+  | p :: rest, k =>
+    if k < p.inputs.length then trimRow p (p.inputs.length-k) :: rest
+    else dropNewest rest (k-p.inputs.length)
+
+theorem dropNewest_spec (log : RepairLog table) (k : Nat) :
+    flattenLog (dropNewest log k) =
+      trimRow (flattenLog log) ((flattenLog log).inputs.length-k) := by
+  induction log generalizing k with
+  | nil => rw [dropNewest,trim_full _ (Nat.zero_le _ : 0 ≤ _)]
+  | cons p rest ih =>
+    rw [dropNewest,flatten_cons]
+    have len : (joinRows (flattenLog rest) p).inputs.length =
+        (flattenLog rest).inputs.length + p.inputs.length := List.length_append
+    rw [len]
+    split
+    · rw [flatten_cons,← trim_newer]
+      congr 1
+      omega
+    · rw [ih,trim_older _ _ (by omega)]
+      congr 1
+      omega
+
+def logSize (log : RepairLog table) :=
+  log.foldl (fun n p => n + p.inputs.length) 0
+
+theorem logSize_spec (log : RepairLog table) :
+    logSize log = (flattenLog log).inputs.length := by
+  suffices ∀ n : Nat, log.foldl (fun s p => s + p.inputs.length) n =
+      n + (flattenLog log).inputs.length by simpa [logSize] using this 0
+  induction log with
+  | nil => intro n; rfl
+  | cons p rest ih =>
+    intro n
+    rw [List.foldl_cons,ih,flatten_cons]
+    simp only [joinRows,List.length_append]
+    omega
+
+def rollback (log : RepairLog table) (n : Nat) :=
+  dropNewest log (logSize log - n)
+
+theorem rollback_spec (log : RepairLog table) (n : Nat) :
+    flattenLog (rollback log n) = trimRow (flattenLog log) n := by
+  rw [rollback,dropNewest_spec,logSize_spec]
+  by_cases h : n ≤ (flattenLog log).inputs.length
+  · rw [Nat.sub_sub_self h]
+  · rw [trim_full _ (by omega),trim_full _ (by omega)]
+
+theorem rollback_twice (log : RepairLog table) (m n : Nat) :
+    flattenLog (rollback (rollback log m) n) = flattenLog (rollback log (min n m)) := by
+  rw [rollback_spec,rollback_spec,rollback_spec,trim_twice]
+
+theorem rollback_restore (log : RepairLog table) (n : Nat) :
+    resumeRow (flattenLog (rollback log n)) ((flattenLog log).inputs.drop n)
+      ((flattenLog log).claims.drop n) = some (flattenLog log).output := by
+  rw [rollback_spec,trim_restore]
+
 end PartialRows
 end Primes
