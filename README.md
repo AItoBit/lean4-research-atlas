@@ -440,9 +440,24 @@ Packing.scanCapacity first checks the union of all labels. If that test misses a
 
 For crowdedRows, limit 4 finds the three competing lists. Limit 3 skips the exhaustive phase because the input has four lists. A miss does not establish feasibility. Packing.auto_correct verifies the fallback to exact counting. Packing.automatic_depth_witness proves that the global check alone detects every depth witness with identity labels.
 
+### Searching without materializing the power set
+
+Packing.scanCapacity now calls shortageSearch in its bounded search phase. The preceding global check and size limit are unchanged. Packing.shortageSearch_eq proves the result is identical to the first certificate from findShortage. The depth-first traversal tests the branch omitting the current list first. A successful suffix search therefore skips all alternatives involving earlier lists.
+
+The second output counts tested subsets, including the empty subset. It excludes traversal overhead and the work per test. Packing.twoSeats_search proves a cost of eight tests for any prefix followed by twoSeats. Packing.search_miss_cost proves the worst case of 2^n tests when no pool is overloaded.
+
+```lean
+import Atlas.Packing
+open Packing
+#eval (shortageSearch id (List.replicate 97 [(10,0)] ++ twoSeats)).2
+-- 8
+#eval (shortageSearch id ((seatLine 12).map (fun p => [p]))).2
+-- 4096
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,004 nonblank lines and 855 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,102 nonblank lines and 869 theorem declarations including private lemmas.
 
 ```sh
 lake build

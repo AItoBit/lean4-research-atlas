@@ -2938,15 +2938,99 @@ theorem shortage_iff {α : Type} [DecidableEq α] (label : Point → α) (ds : D
     exact ⟨trapped label pool ds,selection_complete List.filter_sublist,
       decide_eq_true (Nat.lt_of_le_of_lt le (of_decide_eq_true hit))⟩
 
+def visitSelections {α β : Type} (test : β → Bool) :
+    List α → (List α → β) → Option β × Nat
+  | [], build =>
+    let item := build []
+    (if test item then some item else none,1)
+  | a :: xs, build =>
+    let first := visitSelections test xs build
+    match first.1 with
+    | some item => (some item,first.2)
+    | none =>
+      let next := visitSelections test xs (fun ys => build (a :: ys))
+      (next.1,first.2 + next.2)
+
+theorem visit_exact {α β : Type} (test : β → Bool) (xs : List α) (build : List α → β) :
+    (visitSelections test xs build).1 = ((selections xs).map build).find? test := by
+  induction xs generalizing build with
+  | nil => simp [visitSelections,selections,List.find?]
+  | cons a xs ih =>
+    rw [visitSelections,selections,List.map_append,List.find?_append,List.map_map]
+    simp only [← ih,Function.comp_def]
+    cases (visitSelections test xs build).1 <;> rfl
+
+theorem visit_bounds {α β : Type} (test : β → Bool) (xs : List α) (build : List α → β) :
+    1 ≤ (visitSelections test xs build).2 ∧
+      (visitSelections test xs build).2 ≤ 2^xs.length := by
+  induction xs generalizing build with
+  | nil => exact ⟨Nat.le_refl _,Nat.le_refl _⟩
+  | cons a xs ih =>
+    have left := ih build
+    have right := ih (fun ys => build (a :: ys))
+    rw [visitSelections,List.length_cons,Nat.pow_succ]
+    cases (visitSelections test xs build).1 <;> simp only <;> omega
+
+theorem visit_miss {α β : Type} (test : β → Bool) (xs : List α) (build : List α → β)
+    (miss : (visitSelections test xs build).1 = none) :
+    (visitSelections test xs build).2 = 2^xs.length := by
+  induction xs generalizing build with
+  | nil => rfl
+  | cons a xs ih =>
+    rw [visitSelections] at miss ⊢
+    cases e : (visitSelections test xs build).1 with
+    | some item => simp [e] at miss
+    | none =>
+      simp only [e] at miss ⊢
+      rw [ih _ e,ih _ miss,List.length_cons,Nat.pow_succ]
+      omega
+
+theorem visit_first {α β : Type} (test : β → Bool) (xs : List α) (build : List α → β)
+    (hit : test (build []) = true) :
+    visitSelections test xs build = (some (build []),1) := by
+  induction xs with
+  | nil => simp [visitSelections,hit]
+  | cons a xs ih => simp only [visitSelections,ih]
+
+theorem visit_skip {α β : Type} (test : β → Bool) (front back : List α)
+    (build : List α → β) (item : β)
+    (found : (visitSelections test back build).1 = some item) :
+    visitSelections test (front ++ back) build = visitSelections test back build := by
+  induction front with
+  | nil => rfl
+  | cons a front ih =>
+    rw [List.cons_append,visitSelections,ih,found]
+    exact Prod.ext found.symm rfl
+
+def shortageSearch {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :=
+  visitSelections (fun rows => decide ((rowUnion label rows).length < rows.length)) ds id
+
+theorem shortageSearch_eq {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
+    (shortageSearch label ds).1 = findShortage label ds := by
+  rw [shortageSearch,visit_exact,List.map_id]
+  rfl
+
+theorem search_miss_cost {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains)
+    (miss : (shortageSearch label ds).1 = none) :
+    (shortageSearch label ds).2 = 2^ds.length :=
+  visit_miss _ _ _ miss
+
+theorem search_suffix {α : Type} [DecidableEq α] (label : Point → α)
+    (front back rows : Domains) (found : findShortage label back = some rows) :
+    shortageSearch label (front ++ back) = shortageSearch label back := by
+  rw [← shortageSearch_eq] at found
+  exact visit_skip _ _ _ _ _ found
+
 def scanCapacity {α : Type} [DecidableEq α] (limit : Nat) (label : Point → α)
     (ds : Domains) : Option Domains :=
   if (rowUnion label ds).length < ds.length then some ds
-  else if ds.length ≤ limit then findShortage label ds else none
+  else if ds.length ≤ limit then (shortageSearch label ds).1 else none
 
 theorem scan_sound {α : Type} [DecidableEq α] {limit : Nat} {label : Point → α}
     {ds rows : Domains} (hit : scanCapacity limit label ds = some rows) :
     rows.Sublist ds ∧ (rowUnion label rows).length < rows.length := by
   unfold scanCapacity at hit
+  rw [shortageSearch_eq] at hit
   split at hit
   · next short =>
       have eq := Option.some.inj hit
@@ -2960,6 +3044,7 @@ theorem scan_complete {α : Type} [DecidableEq α] {limit : Nat} {label : Point 
     {ds : Domains} (small : ds.length ≤ limit) {pool : List α}
     (over : overloaded label pool ds = true) : (scanCapacity limit label ds).isSome = true := by
   unfold scanCapacity
+  rw [shortageSearch_eq]
   split
   · rfl
   · exact (shortage_iff label ds).mpr ⟨pool,over⟩
@@ -2998,5 +3083,34 @@ theorem crowded_scan :
     scanCapacity 3 (blockLabel (0,0)) crowdedRows = none ∧
     scanCapacity 4 (blockLabel (0,0)) crowdedRows =
       some (List.replicate 3 [(0,0),(1,0),(4,0),(5,0)]) := by decide
+
+theorem search_certificate {α : Type} [DecidableEq α] {label : Point → α}
+    {ds rows : Domains} (found : (shortageSearch label ds).1 = some rows) :
+    rows.Sublist ds ∧ (rowUnion label rows).length < rows.length :=
+  shortage_certificate ((shortageSearch_eq _ _).symm.trans found)
+
+theorem search_exact {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
+    (shortageSearch label ds).1.isSome = true ↔ ∃ pool, overloaded label pool ds = true := by
+  rw [shortageSearch_eq,shortage_iff]
+
+theorem search_cost {α : Type} [DecidableEq α] (label : Point → α) (ds : Domains) :
+    1 ≤ (shortageSearch label ds).2 ∧ (shortageSearch label ds).2 ≤ 2^ds.length :=
+  visit_bounds _ _ _
+
+theorem empty_last_cost {α : Type} [DecidableEq α] (label : Point → α) (front : Domains) :
+    shortageSearch label (front ++ [[]]) = (some [[]],2) := by
+  have base : shortageSearch label [[]] = (some [[]],2) := by rfl
+  have e : findShortage label [[]] = some [[]] := by rw [← shortageSearch_eq,base]
+  rw [search_suffix label front _ _ e,base]
+
+theorem twoSeats_search (front : Domains) :
+    shortageSearch id (front ++ twoSeats) = (some twoSeats,8) := by
+  have e : findShortage id twoSeats = some twoSeats := by decide
+  rw [search_suffix id front _ _ e]
+  decide
+
+theorem crowded_search_cost :
+    shortageSearch (blockLabel (0,0)) crowdedRows =
+      (some (List.replicate 3 [(0,0),(1,0),(4,0),(5,0)]),15) := by decide
 
 end Packing
