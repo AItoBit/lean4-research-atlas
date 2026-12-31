@@ -8314,6 +8314,7 @@ theorem realize_sizes (ns : List Nat) (gs : CenterRows) (p : ns.Perm (rowSizes g
   | nil =>
     have len := p.length_eq
     simp [rowSizes] at len
+    have empty := List.length_eq_zero_iff.mp len.symm
     subst gs
     exact ⟨[],List.Perm.refl _,rfl⟩
   | cons n ns ih =>
@@ -8344,7 +8345,7 @@ theorem same_size_load (gs hs : CenterRows) (e : rowSizes gs = rowSizes hs) :
 def rowOrders : Nat → CenterRows → List CenterRows
   | 0, _ => [[]]
   | k+1, gs => gs.flatMap fun r =>
-      (rowOrders k (gs.erase r)).map (List.cons r)
+      (rowOrders k (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r)).map (List.cons r)
 
 theorem rowOrders_exact (k : Nat) (gs hs : CenterRows) (len : gs.length = k) :
     hs ∈ rowOrders k gs ↔ hs.Perm gs := by
@@ -8365,14 +8366,14 @@ theorem rowOrders_exact (k : Nat) (gs hs : CenterRows) (len : gs.length = k) :
     constructor
     · rintro ⟨r,hr,h⟩
       obtain ⟨ts,ht,rfl⟩ := List.mem_map.mp h
-      have small : (gs.erase r).length = k := by rw [List.length_erase_of_mem hr,len]; omega
+      have small : (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r).length = k := by rw [List.length_erase_of_mem hr,len]; omega
       exact (((ih _ _ small).mp ht).cons r).trans (List.perm_cons_erase hr).symm
     · intro h
       cases hs with
       | nil => have := h.length_eq; simp [len] at this
       | cons r ts =>
         have hr : r ∈ gs := h.mem_iff.mp (by simp)
-        have small : (gs.erase r).length = k := by rw [List.length_erase_of_mem hr,len]; omega
+        have small : (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r).length = k := by rw [List.length_erase_of_mem hr,len]; omega
         have tail := List.Perm.cons_inv (h.trans (List.perm_cons_erase hr))
         exact ⟨r,hr,List.mem_map.mpr ⟨ts,(ih _ _ small).mpr tail,rfl⟩⟩
 
