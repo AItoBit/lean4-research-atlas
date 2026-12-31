@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact enumeration of deletion-minimal conflicts with positional multiplicity | What is the smallest deletion set that restores feasibility? |
+| Geometry | Minimum deletions with a longest valid sublist as witness | Can the search stream candidates instead of storing the full list? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -681,9 +681,15 @@ A singleton is a minimal obstruction exactly when its center is outside the perm
 
 For n positions, `forwardPairs` builds n(n−1)/2 ordered-by-position candidates. Each head is paired only with its tail. The distinct-position theorem and the projection lemma distinguish occurrence counts from value equality. Three copies of the same legal center produce three conflicts even though all three output pairs look alike. The enumerator materializes the pair list, so the five-entry diagnostic remains preferable when one witness is enough.
 
+### Repairing a packing with minimum deletions
+
+The function `shortLists` enumerates order-preserving choices of at most four positions. Filtering with the certified diagnostic retains every feasible sublist, since a fifth disk would exceed capacity. The empty list provides a valid fallback. Among the survivors, `repairPacking` selects a longest one, preferring the later candidate on ties. The result preserves input order.
+
+The theorem `removal_optimal` gives a witness for the claimed deletion cost and proves a matching lower bound against every feasible sublist. Repairing twice changes nothing. A central disk added to four corners creates four conflicts, but removing just that disk restores feasibility. The number of conflict reports therefore cannot be used directly as the deletion cost.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,117 nonblank lines and 1,153 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,234 nonblank lines and 1,165 theorem declarations including private lemmas.
 
 ```sh
 lake build

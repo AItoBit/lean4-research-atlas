@@ -4352,4 +4352,138 @@ theorem repeated_conflicts :
     let p : FractionCenter := ⟨(1,1),1,by decide⟩
     (allConflicts [p,p,p]).length = 3 := by decide
 
+def shortLists {α : Type} : Nat → List α → List (List α)
+  | 0, _ => [[]]
+  | _+1, [] => [[]]
+  | k+1, a::xs => shortLists (k+1) xs ++ (shortLists k xs).map (List.cons a)
+
+theorem short_spec {α : Type} (k : Nat) (xs ys : List α) :
+    ys ∈ shortLists k xs ↔ ys.Sublist xs ∧ ys.length ≤ k := by
+  induction xs generalizing k ys with
+  | nil => cases k <;> cases ys <;> simp [shortLists]
+  | cons a xs ih =>
+    cases k with
+    | zero => cases ys <;> simp [shortLists,List.nil_sublist]
+    | succ k =>
+      rw [shortLists,List.mem_append,List.mem_map,ih,List.sublist_cons_iff]
+      constructor
+      · rintro (⟨sub,sz⟩ | ⟨zs,mem,rfl⟩)
+        · exact ⟨Or.inl sub,sz⟩
+        · obtain ⟨sub,sz⟩ := (ih k zs).mp mem
+          exact ⟨Or.inr ⟨zs,rfl,sub⟩,Nat.succ_le_succ sz⟩
+      · rintro ⟨sub | ⟨zs,rfl,sub⟩,sz⟩
+        · exact Or.inl ⟨sub,sz⟩
+        · exact Or.inr ⟨zs,(ih k zs).mpr ⟨sub,Nat.le_of_succ_le_succ sz⟩,rfl⟩
+
+def feasibleRepairs (ps : List FractionCenter) :=
+  (shortLists 4 ps).filter fun xs => (diagnose xs).isNone
+
+theorem feasible_iff (xs ps : List FractionCenter) :
+    xs ∈ feasibleRepairs ps ↔ xs.Sublist ps ∧ fractionValid xs := by
+  have clear : (diagnose xs).isNone = true ↔ fractionValid xs := by
+    rw [← fraction_check_iff,← diagnose_iff]
+    cases diagnose xs <;> simp
+  rw [feasibleRepairs,List.mem_filter,short_spec,clear]
+  exact ⟨fun h => ⟨h.1.1,h.2⟩,fun h => ⟨⟨h.1,fraction_upper h.2⟩,h.2⟩⟩
+
+def longestChoice {α : Type} : List (List α) → List α
+  | [] => []
+  | x::xs =>
+    let y := longestChoice xs
+    if y.length < x.length then x else y
+
+theorem longest_bound {α : Type} {x : List α} {xs : List (List α)} (mem : x ∈ xs) :
+    x.length ≤ (longestChoice xs).length := by
+  induction xs with
+  | nil => simp at mem
+  | cons a xs ih =>
+    simp only [longestChoice]
+    rcases List.mem_cons.mp mem with rfl | tail
+    · split <;> omega
+    · specialize ih tail
+      split <;> omega
+
+theorem longest_member {α : Type} (xs : List (List α)) :
+    longestChoice xs = [] ∨ longestChoice xs ∈ xs := by
+  induction xs with
+  | nil => exact Or.inl rfl
+  | cons a xs ih =>
+    simp only [longestChoice]
+    split
+    · exact Or.inr (by simp)
+    · exact ih.imp_right (List.mem_cons_of_mem _)
+
+def repairPacking (ps : List FractionCenter) := longestChoice (feasibleRepairs ps)
+
+theorem repair_feasible (ps : List FractionCenter) :
+    (repairPacking ps).Sublist ps ∧ fractionValid (repairPacking ps) := by
+  apply (feasible_iff _ _).mp
+  rcases longest_member (feasibleRepairs ps) with empty | mem
+  · rw [repairPacking,empty,feasible_iff]
+    exact ⟨List.nil_sublist _,by simp [fractionValid]⟩
+  · exact mem
+
+theorem repair_maximal {ps xs : List FractionCenter} (sub : xs.Sublist ps)
+    (ok : fractionValid xs) : xs.length ≤ (repairPacking ps).length :=
+  longest_bound ((feasible_iff xs ps).mpr ⟨sub,ok⟩)
+
+def removalCost (ps : List FractionCenter) := ps.length - (repairPacking ps).length
+
+theorem removal_optimal (ps : List FractionCenter) :
+    (∃ xs, xs.Sublist ps ∧ fractionValid xs ∧ xs.length + removalCost ps = ps.length) ∧
+    ∀ xs, xs.Sublist ps → fractionValid xs → removalCost ps ≤ ps.length - xs.length := by
+  obtain ⟨sub,ok⟩ := repair_feasible ps
+  refine ⟨⟨_,sub,ok,?_⟩,?_⟩
+  · have := sub.length_le
+    unfold removalCost
+    omega
+  · intro xs hx validXs
+    have := repair_maximal hx validXs
+    unfold removalCost
+    omega
+
+theorem repair_fixed (ps : List FractionCenter) :
+    repairPacking ps = ps ↔ fractionValid ps := by
+  constructor
+  · intro e
+    rw [← e]
+    exact (repair_feasible ps).2
+  · intro ok
+    have sub := (repair_feasible ps).1
+    have ge := repair_maximal (List.Sublist.refl ps) ok
+    exact sub.eq_of_length (Nat.le_antisymm sub.length_le ge)
+
+theorem cost_zero_iff (ps : List FractionCenter) :
+    removalCost ps = 0 ↔ allConflicts ps = [] := by
+  rw [all_clear,← repair_fixed,removalCost]
+  constructor
+  · intro zero
+    have sub := (repair_feasible ps).1
+    have := sub.length_le
+    exact sub.eq_of_length (by omega)
+  · intro eq
+    simp [eq]
+
+theorem four_retained_iff {ps : List FractionCenter} (n : 4 ≤ ps.length) :
+    removalCost ps = ps.length - 4 ↔
+    ∃ xs, xs.Sublist ps ∧ fractionValid xs ∧ xs.length = 4 := by
+  obtain ⟨sub,ok⟩ := repair_feasible ps
+  have := fraction_upper ok
+  unfold removalCost
+  constructor
+  · intro eq
+    exact ⟨_,sub,ok,by omega⟩
+  · rintro ⟨xs,hx,vx,sz⟩
+    have := repair_maximal hx vx
+    omega
+
+theorem repair_twice (ps : List FractionCenter) :
+    repairPacking (repairPacking ps) = repairPacking ps :=
+  (repair_fixed _).mpr (repair_feasible ps).2
+
+theorem central_obstruction :
+    let ps := (⟨(2,2),1,by decide⟩ : FractionCenter) :: mixedCorners
+    (allConflicts ps).length = 4 ∧ removalCost ps = 1 ∧ (repairPacking ps).length = 4 := by
+  decide
+
 end Packing
