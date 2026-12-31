@@ -7369,7 +7369,7 @@ theorem empty_reward_guard :
 
 theorem unbeaten_spec (xs : List PrizeDisk) (a : PrizeDisk) :
     unbeaten xs a = true ↔ ∀ b ∈ xs, diskKey b = diskKey a → b.2 ≤ a.2 := by
-  simp [unbeaten,List.all_eq_true]
+  simp only [unbeaten,List.all_eq_true,decide_eq_true_eq]
 
 theorem elite_cover (xs : List PrizeDisk) : RewardCover xs (elite xs) := by
   induction xs with
@@ -7434,11 +7434,11 @@ theorem elite_partitions (xs ys : List PrizeDisk) :
     simp only [unbeaten_append,unbeaten_elite]
   unfold elite at *
   rw [eq,List.filter_append,List.filter_append,List.filter_filter,List.filter_filter]
-  have left : (fun a => unbeaten xs a && unbeaten (xs ++ ys) a) = unbeaten (xs ++ ys) := by
+  have left : (fun a => unbeaten (xs ++ ys) a && unbeaten xs a) = unbeaten (xs ++ ys) := by
     funext a
     rw [unbeaten_append]
     cases unbeaten xs a <;> simp
-  have right : (fun a => unbeaten ys a && unbeaten (xs ++ ys) a) = unbeaten (xs ++ ys) := by
+  have right : (fun a => unbeaten (xs ++ ys) a && unbeaten ys a) = unbeaten (xs ++ ys) := by
     funext a
     rw [unbeaten_append]
     cases unbeaten ys a <;> simp
