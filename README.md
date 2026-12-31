@@ -20,13 +20,13 @@ The middle column records checked results. The last column lists work remaining 
 
 | Area | Verified starting point | Next question |
 |---|---|---|
-| Logic | Formula.correct reduces conjunction to a list test | Can repeated atoms be removed without changing evaluation? |
+| Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
-| Conservation | Flux differences telescope along a chain | Which terms survive on a rectangular grid? |
+| Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Divisor certificates characterize consecutive primes | Can trial division stop at the square root? |
-| Operators | Commutation descends through a surjective intertwiner | Can the conclusion be restricted to the image without surjectivity? |
-| Approximation | The strict error test is symmetric | Does increasing positive precision preserve rejection? |
+| Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
+| Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Balanced parts uniquely maximize the product up to order | Can we bound all triangle-free graphs? |
 
 ### A first joint project — certified packing search
@@ -37,7 +37,7 @@ For a square of side four and unit radius, the integer coordinates lie in {1,2,3
 
 ### Reproduce the baseline
 
-The eight modules and Atlas.lean contain 498 nonblank lines and 51 theorem declarations including private lemmas.
+The eight modules and Atlas.lean contain 789 nonblank lines and 90 theorem declarations including private lemmas.
 
 ```sh
 lake build
