@@ -1647,4 +1647,162 @@ theorem ordered_correct (ds : Domains) {t : DomainTable} (ht : consistent t) :
   obtain ⟨eq,next⟩ := runDomains_correct (orderKey ds) ht
   exact ⟨eq.trans (orderKey_count ds),next⟩
 
+theorem ordered_map {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α]
+    (f : α → α) (hf : ∀ a b, compare (f a) (f b) = compare a b) (xs : List α) :
+    orderedList (xs.map f) = (orderedList xs).map f := by
+  apply sorted_unique ((ordered_perm _).trans ((ordered_perm xs).map f).symm) (ordered_sorted _)
+  apply List.pairwise_map.mpr
+  simpa only [hf] using ordered_sorted xs
+
+theorem compare_int_shift (a b d : Int) : compare (a+d) (b+d) = compare a b := by
+  change compareOfLessAndEq (a+d) (b+d) = compareOfLessAndEq a b
+  simp only [compareOfLessAndEq,show a+d < b+d ↔ a < b by omega,
+    show a+d = b+d ↔ a = b by omega]
+
+theorem compare_point_shift (d p q : Point) :
+    compare (translate d p) (translate d q) = compare p q := by
+  change (compare (p.1+d.1) (q.1+d.1)).then (compare (p.2+d.2) (q.2+d.2)) = _
+  rw [compare_int_shift,compare_int_shift]
+  rfl
+
+theorem compare_row_shift (d : Point) (xs ys : List Point) :
+    compare (xs.map (translate d)) (ys.map (translate d)) = compare xs ys := by
+  change List.compareLex compare _ _ = List.compareLex compare xs ys
+  induction xs generalizing ys with
+  | nil => cases ys <;> rfl
+  | cons p xs ih =>
+    cases ys with
+    | nil => rfl
+    | cons q ys =>
+      simp only [List.map_cons,List.compareLex,compare_point_shift,ih]
+
+theorem order_shift (d : Point) (ds : Domains) :
+    orderKey (shiftDomains d ds) = shiftDomains d (orderKey ds) := by
+  unfold orderKey shiftDomains transformDomains
+  rw [← ordered_map _ (compare_row_shift d),List.map_map,List.map_map]
+  apply congrArg orderedList
+  apply List.map_congr_left
+  intro xs _
+  exact ordered_map _ (compare_point_shift d) xs
+
+def sortedOrigin (ds : Domains) := normalizeDomains (orderKey ds)
+
+theorem origin_shift (d : Point) (ds : Domains) :
+    sortedOrigin (shiftDomains d ds) = sortedOrigin ds := by
+  unfold sortedOrigin
+  rw [order_shift,normalize_shift]
+
+def chooseImage (f : Point → Point) (key : Domains → Domains) (ds : Domains) :=
+  prefer (key ds) (key (transformDomains f ds))
+
+theorem image_invariant (f : Point → Point) (inv : ∀ p, f (f p) = p)
+    (key : Domains → Domains) (ds : Domains) :
+    chooseImage f key (transformDomains f ds) = chooseImage f key ds := by
+  unfold chooseImage
+  rw [transform_twice inv,prefer_comm]
+
+theorem image_count (f : Point → Point) (hf : preservesDistance f)
+    (key : Domains → Domains) (h : ∀ ds, domainCount (key ds) = domainCount ds)
+    (ds : Domains) : domainCount (chooseImage f key ds) = domainCount ds :=
+  prefer_count (h _) ((h _).trans (transform_count hf ds))
+
+def axisKey := chooseImage flipY (chooseImage flipX sortedOrigin)
+def combinedKey := chooseImage Prod.swap axisKey
+
+theorem axis_x (ds : Domains) : axisKey (transformDomains flipX ds) = axisKey ds := by
+  have inv := image_invariant flipX (by intro p; simp [flipX]) sortedOrigin
+  unfold axisKey
+  rw [chooseImage,flip_comm,inv,inv]
+  rfl
+
+theorem axis_y (ds : Domains) : axisKey (transformDomains flipY ds) = axisKey ds :=
+  image_invariant flipY (by intro p; simp [flipY]) _ ds
+
+theorem combined_x (ds : Domains) :
+    combinedKey (transformDomains flipX ds) = combinedKey ds := by
+  unfold combinedKey chooseImage
+  rw [axis_x,transform_comp,show Prod.swap ∘ flipX = flipY ∘ Prod.swap by rfl,
+    ← transform_comp,axis_y]
+
+theorem combined_y (ds : Domains) :
+    combinedKey (transformDomains flipY ds) = combinedKey ds := by
+  unfold combinedKey chooseImage
+  rw [axis_y,transform_comp,show Prod.swap ∘ flipY = flipX ∘ Prod.swap by rfl,
+    ← transform_comp,axis_x]
+
+theorem combined_swap (ds : Domains) :
+    combinedKey (transformDomains Prod.swap ds) = combinedKey ds :=
+  image_invariant Prod.swap (fun _ => rfl) _ ds
+
+theorem combined_shift (d : Point) (ds : Domains) :
+    combinedKey (shiftDomains d ds) = combinedKey ds := by
+  have move := move_shift Prod.swap (fun _ _ => rfl) d ds
+  unfold combinedKey axisKey chooseImage
+  simp only [move,move_x,move_y,origin_shift]
+
+theorem combined_count (ds : Domains) : domainCount (combinedKey ds) = domainCount ds := by
+  have fy : preservesDistance flipY := by
+    intro p q
+    change sqDist (Prod.swap (flipX p.swap)) (Prod.swap (flipX q.swap)) = _
+    rw [swap_distance,show sqDist (flipX p.swap) (flipX q.swap) = sqDist p.swap q.swap from
+      reflect_distance _ _,swap_distance]
+  apply image_count _ swap_distance
+  apply image_count _ fy
+  apply image_count _ reflect_distance
+  intro es
+  exact (shift_count _ _).trans (orderKey_count es)
+
+def imageAgreement (key : Domains → Domains) (ds es : Domains) : Prop :=
+  ∀ f, key (transformDomains f ds) = key (transformDomains f es)
+
+theorem lift_agreement {key : Domains → Domains} {ds es : Domains}
+    (eq : imageAgreement key ds es) (g : Point → Point) :
+    imageAgreement (chooseImage g key) ds es := by
+  intro f
+  unfold chooseImage
+  rw [transform_comp,transform_comp,eq f,eq (g ∘ f)]
+
+theorem combined_congr {ds es : Domains} (eq : imageAgreement orderKey ds es) :
+    combinedKey ds = combinedKey es := by
+  have base : imageAgreement sortedOrigin ds es :=
+    fun f => congrArg normalizeDomains (eq f)
+  have h := lift_agreement (lift_agreement (lift_agreement base flipX) flipY) Prod.swap id
+  rw [transform_id,transform_id] at h
+  exact h
+
+theorem combined_perm {ds es : Domains} (perm : ds.Perm es) :
+    combinedKey ds = combinedKey es :=
+  combined_congr (fun f => orderKey_perm (perm.map (List.map f)))
+
+theorem combined_options (ds : Domains) (g : List Point → List Point)
+    (hg : ∀ xs, (g xs).Perm xs) : combinedKey (ds.map g) = combinedKey ds := by
+  apply combined_congr
+  intro f
+  unfold orderKey transformDomains
+  simp only [List.map_map,Function.comp_def]
+  apply congrArg orderedList
+  apply List.map_congr_left
+  intro xs _
+  exact ordered_eq ((hg xs).map f)
+
+theorem combined_reverse (ds : Domains) :
+    combinedKey (ds.reverse.map List.reverse) = combinedKey ds := by
+  rw [combined_options _ _ List.reverse_perm,combined_perm (List.reverse_perm ds)]
+
+def combinedRun (ds : Domains) := runDomains (combinedKey ds)
+
+theorem combined_correct (ds : Domains) {t : DomainTable} (ht : consistent t) :
+    (combinedRun ds t).1 = domainCount ds ∧ consistent (combinedRun ds t).2 := by
+  obtain ⟨eq,next⟩ := runDomains_correct (combinedKey ds) ht
+  exact ⟨eq.trans (combined_count ds),next⟩
+
+theorem combined_repeat {ds es : Domains} (eq : combinedKey es = combinedKey ds)
+    (t : DomainTable) : combinedRun es (combinedRun ds t).2 = combinedRun ds t := by
+  unfold combinedRun
+  rw [eq,runDomains_repeat]
+
+theorem combined_optima (n : Nat) :
+    (combinedRun (initialDomains n) ∅).1 = (optima n).length :=
+  (combined_correct _ consistent_empty).1.trans (domain_count_eq n)
+
 end Packing

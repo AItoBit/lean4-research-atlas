@@ -356,9 +356,33 @@ def trialOrder (solve : Domains → DomainTable → Nat × DomainTable) (n : Nat
 #eval [runDomains,orderedRun].map fun solve => trialOrder solve 4
 ```
 
+### Combining ordering and square symmetry
+
+Packing.combinedKey sorts both levels inside each orientation before translation normalization. Packing.order_shift establishes that sorting commutes with a common translation. Packing.combined_correct verifies the result against the original residual count. The transformation applies at query entry.
+
+Eight orientations times four list orders gave 32 queries for side 9. Each method returned 281,571 on every query. Starting with an empty table per method, the final entry counts were 15,912 for raw queries, 998 for symmetry, 1,996 for sorting and 499 for both. These measurements do not compare memory in bytes or execution time.
+
+```lean
+import Atlas.Packing
+open Packing
+def orientations : List (Point → Point) :=
+  [id,flipX,flipY,flipX ∘ flipY,Prod.swap,flipX ∘ Prod.swap,
+   flipY ∘ Prod.swap,flipX ∘ flipY ∘ Prod.swap]
+def mixed (solve : Domains → DomainTable → Nat × DomainTable) (n : Nat) :=
+  let ds := initialDomains n
+  let queries := orientations.flatMap fun f =>
+    let a := transformDomains f ds
+    [a,a.reverse,a.map List.reverse,a.reverse.map List.reverse]
+  let r := queries.foldl (fun (acc : List Nat × DomainTable) q =>
+    let (a,t) := solve q acc.2
+    (a :: acc.1,t)) ([],∅)
+  (r.1.length,r.1.all (· == 281571),r.2.size)
+#eval [runDomains,symmetricRun,orderedRun,combinedRun].map fun solve => mixed solve 4
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,852 nonblank lines and 706 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,982 nonblank lines and 729 theorem declarations including private lemmas.
 
 ```sh
 lake build
