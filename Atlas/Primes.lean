@@ -1,3 +1,5 @@
+import Atlas.Discovery
+
 namespace Primes
 
 def prime (n : Nat) : Bool :=
@@ -1730,6 +1732,146 @@ theorem forward_limit (hn : 1 < n) :
   have bound := forward_budget hn run
   have steps := successful_steps (forward_valid n 2 hn (excluded_start n)).1
   exact ⟨count,run,by omega⟩
+
+def terminalIndex (r : Nat) (ps : List Nat) : Nat :=
+  max (r.log2 + 1) (Discovery.best ps)
+
+theorem terminal_lower {d r count : Nat} {ps : List Nat}
+    (run : ForwardRun n d r ps count) :
+    min d (n.log2+1) ≤ terminalIndex r ps := by
+  induction run with
+  | stop =>
+    unfold terminalIndex
+    omega
+  | advance room _ _ ih => omega
+  | extract =>
+    unfold terminalIndex
+    rw [Discovery.best]
+    omega
+
+theorem exact_probe_count {d r count : Nat} {ps : List Nat}
+    (run : ForwardRun n d r ps count) :
+    count = ps.length + (terminalIndex r ps - d) := by
+  induction run with
+  | stop done =>
+    simp only [terminalIndex,Discovery.best,List.length_nil]
+    omega
+  | advance room _ tail ih =>
+    have lower := terminal_lower tail
+    omega
+  | extract room _ tail ih =>
+    rw [List.length_cons]
+    unfold terminalIndex at *
+    rw [Discovery.best]
+    omega
+
+theorem log_drop {d : Nat} (hn : 1 < n) (pass : probe n d = true) :
+    (shortRoot n d).log2 < n.log2 := by
+  obtain ⟨hp,eq,large,_⟩ := probe_hit hn pass
+  have two := ((prime_iff d).mp hp).1
+  let r := shortRoot n d
+  have lo : 2 ≤ r := large
+  have upper : 2 * r ≤ n := by
+    calc
+      2 * r ≤ r * r := Nat.mul_le_mul_right r lo
+      _ = r^2 := (Nat.pow_two r).symm
+      _ ≤ r^d := Nat.pow_le_pow_right (by omega) two
+      _ = n := eq
+  apply (Nat.le_log2 (by omega : n ≠ 0)).mpr
+  rw [Nat.pow_succ,Nat.mul_comm]
+  exact Nat.le_trans (Nat.mul_le_mul_left 2 (Nat.log2_self_le (by omega : r ≠ 0))) upper
+
+theorem forward_linear {d r count : Nat} {ps : List Nat} (hn : 1 < n)
+    (run : ForwardRun n d r ps count) : count ≤ n.log2 + 1 - d := by
+  induction run with
+  | stop => omega
+  | advance room _ _ ih =>
+    have bound := ih hn
+    omega
+  | extract room pass _ ih =>
+    have drop := log_drop hn pass
+    have bound := ih (probe_hit hn pass).2.2.1
+    omega
+
+theorem forward_exact (hn : 1 < n) :
+    let r := (forward n 2).1
+    let ps := factors (maximalOrder n)
+    ForwardRun n 2 r ps (ps.length + (terminalIndex r ps - 2)) ∧
+      ps.length + (terminalIndex r ps - 2) ≤ n.log2-1 := by
+  obtain ⟨count,run⟩ := forward_run n 2 hn
+  have bound := forward_linear hn run
+  have eq := exact_probe_count run
+  rw [eq,(forward_canonical hn).2] at run bound
+  exact ⟨run,by omega⟩
+
+theorem primitive_probes (hn : 1 < n) (primitive : maximalOrder n = 1) :
+    ForwardRun n 2 n [] (n.log2-1) := by
+  have init := forward_valid n 2 hn (excluded_start n)
+  have shape := (forward_canonical hn).2
+  rw [primitive,show factors 1 = [] by rw [factors]; simp] at shape
+  have pow := (extraction_spec init.1).2.2.2.2.2
+  rw [shape,product,Nat.pow_one] at pow
+  obtain ⟨count,run⟩ := forward_run n 2 hn
+  rw [shape,pow] at run
+  have eq := exact_probe_count run
+  simp only [List.length_nil,terminalIndex,Discovery.best] at eq
+  rw [show n.log2-1 = count by omega]
+  exact run
+
+theorem single_exponent_primitive {p : Nat} (hn : 1 < n) (hp : prime p = true)
+    (once : multiplicity p n = 1) : maximalOrder n = 1 := by
+  have pos := maximalOrder_pos hn
+  have all := (perfect_power_iff n pos).mp (maximalOrder_spec hn).1
+  have dv := all p hp
+  rw [once] at dv
+  have le := Nat.le_of_dvd (by decide : 0 < 1) dv
+  omega
+
+theorem sharp_family (j : Nat) :
+    (2^(j+2)+2 : Nat).log2 = j+2 ∧ maximalOrder (2^(j+2)+2) = 1 := by
+  have pow : (2 : Nat)^(j+2) = 4*2^j := by
+    rw [Nat.pow_add,Nat.mul_comm]
+  have pos := Nat.pow_pos (by decide : 0 < 2) (n := j)
+  have large : 1 < (2 : Nat)^(j+2)+2 := by omega
+  constructor
+  · have nz : (2 : Nat)^(j+2)+2 ≠ 0 := by omega
+    have low := (Nat.le_log2 nz).mpr (by omega : (2 : Nat)^(j+2) ≤ 2^(j+2)+2)
+    have high : (2^(j+2)+2 : Nat).log2 < j+2+1 := by
+      apply (Nat.log2_lt nz).mpr
+      rw [Nat.pow_succ]
+      omega
+    omega
+  · have hp : prime 2 = true := by decide
+    have hn : 0 < (2 : Nat)^(j+2)+2 := by omega
+    apply single_exponent_primitive large hp
+    have low := (prime_dvd_iff hp hn).mp (by omega)
+    have high : ¬ 2 ≤ multiplicity 2 (2^(j+2)+2) := by
+      intro h
+      have dv := (power_dvd_iff hp hn 2).mpr h
+      change 4 ∣ 2^(j+2)+2 at dv
+      omega
+    omega
+
+theorem sharp_forward_bound (L : Nat) (pos : 0 < L) :
+    ∃ x : Nat, 1 < x ∧ x.log2 = L ∧ ForwardRun x 2 x [] (L-1) := by
+  cases L with
+  | zero => omega
+  | succ k =>
+    cases k with
+    | zero =>
+      have bits : (2 : Nat).log2 = 1 := by
+        have lo := (Nat.le_log2 (by decide : (2 : Nat) ≠ 0)).mpr
+          (by decide : (2 : Nat)^1 ≤ 2)
+        have hi := (Nat.log2_lt (by decide : (2 : Nat) ≠ 0)).mpr
+          (by decide : (2 : Nat) < 2^2)
+        omega
+      exact ⟨2,by decide,bits,ForwardRun.stop (by omega)⟩
+    | succ j =>
+      obtain ⟨bits,primitive⟩ := sharp_family j
+      have large : 1 < (2 : Nat)^(j+2)+2 := by exact Nat.lt_of_le_of_lt (by decide : 1 ≤ 1) (Nat.lt_of_lt_of_le (by decide : 1 < 2) (Nat.le_add_left _ _))
+      have run := primitive_probes large primitive
+      rw [bits] at run
+      exact ⟨_,large,bits,run⟩
 
 end PerfectPowers
 end Primes

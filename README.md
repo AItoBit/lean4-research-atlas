@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | A forward scan reuses failures and returns sorted extraction indices | Can the final base and largest successful index determine the probe count? |
+| Primes | Exact forward probe count and sharp worst case at every bit length above one | How many probes test prime indices? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -95,9 +95,15 @@ If n = r^k and r = x^p then n = (x^k)^p. Thus a failed test for a positive order
 
 For n above one and L = floor(log2 n), forward_limit bounds the number of candidate probes by L - 1 + floor(log2 L). A probe includes a primality check and, for prime candidates, an exact root test. The bound counts probes rather than individual arithmetic operations.
 
+### Sharp forward bound
+
+The stronger theorem forward_linear gives at most L - 1 probes starting at two. Each failed probe raises the candidate by one. Each hit reduces the floor logarithm by at least one. Both decrease the same remaining budget. A probe counts a candidate examination, including composite candidates. It is not a unit of elapsed time.
+
+For an input above one, let r be the final base, s the number of successful extractions and P the largest extracted prime (zero for an empty list). The exact count is s + max(floor(log2 r) + 1, P) - 2. For 4096 this gives four probes, while 4098 needs eleven. The theorem sharp_forward_bound supplies an input attaining L - 1 for every positive L. Use 2 for L = 1 and 2^L + 2 otherwise.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,820 nonblank lines and 284 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,951 nonblank lines and 293 theorem declarations including private lemmas.
 
 ```sh
 lake build
