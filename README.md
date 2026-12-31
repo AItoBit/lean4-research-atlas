@@ -420,9 +420,15 @@ Packing.viable at depth zero tests for empty lists after one support pass. Each 
 
 For three copies of [(0,0),(2,0)] the first rejection occurs at depth one. For four copies of [(0,0),(2,0),(4,0)] it occurs at depth two. The kernel checks both thresholds. These examples concern abstract candidate lists.
 
+### Strict separation at every depth
+
+Packing.seat_threshold gives the exact threshold for n+2 identical lists containing n+1 pairwise separated seats. A probe at depth k passes exactly when k is less than n. Selecting any seat deletes precisely that seat from each remaining list. With at least two seats, each option still has a partner in every other list. Two lists sharing one seat fail immediately.
+
+Packing.depth_strict specializes this argument to k+3 lists on the same k+2 odd lattice positions. For every natural k the probe passes at k, fails at k+1 and the exact count is zero. This concerns the abstract domain solver. The repeated lists need not arise from disjoint tiles in an actual square.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,594 nonblank lines and 812 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,729 nonblank lines and 824 theorem declarations including private lemmas.
 
 ```sh
 lake build

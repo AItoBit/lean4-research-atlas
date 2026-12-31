@@ -2529,4 +2529,155 @@ theorem threeSeats_threshold : viable 1 threeSeats = true ∧ viable 2 threeSeat
 theorem threeSeats_impossible : domainCount threeSeats = 0 :=
   failed_probe 2 threeSeats threeSeats_threshold.2
 
+section SeatThreshold
+local instance : BEq Point := instBEqOfDecidableEq
+
+def spaced (xs : List Point) : Prop := xs.Pairwise (separated 1)
+
+theorem spaced_move {xs ys : List Point} (h : spaced xs) (perm : xs.Perm ys) :
+    spaced ys := by
+  apply perm.pairwise h
+  intro p q hpq
+  unfold separated
+  rw [sqDist_comm]
+  exact hpq
+
+theorem spaced_choice {xs : List Point} (h : spaced xs) {p : Point} (hp : p ∈ xs) :
+    (∀ q ∈ xs.erase p, separated 1 q p) ∧ spaced (xs.erase p) := by
+  obtain ⟨all,rest⟩ := List.pairwise_cons.mp (spaced_move h (List.perm_cons_erase hp))
+  refine ⟨?_,rest⟩
+  intro q hq
+  unfold separated
+  rw [sqDist_comm]
+  exact all q hq
+
+theorem spaced_unique {xs : List Point} (h : spaced xs) : xs.Nodup := by
+  apply h.imp
+  intro p q sep eq
+  subst q
+  simp [separated,sqDist] at sep
+
+theorem spaced_filter {xs : List Point} (h : spaced xs) {p : Point} (hp : p ∈ xs) :
+    xs.filter (fun q => decide ((2*1:Int)^2 ≤ sqDist q p)) = xs.erase p := by
+  rw [(spaced_unique h).erase_eq_filter]
+  apply List.filter_congr
+  intro q hq
+  by_cases eq : q = p
+  · subst q; simp [sqDist]
+  · have mem : q ∈ xs.erase p := by
+      rw [(spaced_unique h).erase_eq_filter]
+      simp [hq,eq]
+    have sep := (spaced_choice h hp).1 q mem
+    unfold separated at sep
+    rw [decide_eq_true sep]
+    simp [eq]
+
+theorem spaced_restrict {xs : List Point} (h : spaced xs) {p : Point} (hp : p ∈ xs)
+    (n : Nat) :
+    restrictAfter p (List.replicate n xs) = List.replicate n (xs.erase p) := by
+  rw [restrictAfter,List.map_replicate,spaced_filter h hp]
+
+theorem spaced_partner {xs : List Point} (h : spaced xs) (size : 2 ≤ xs.length)
+    {p : Point} (hp : p ∈ xs) : ∃ q ∈ xs, separated 1 q p := by
+  have len := List.length_erase_of_mem hp
+  have pos : 0 < (xs.erase p).length := by omega
+  obtain ⟨q,hq⟩ := List.exists_mem_of_length_pos pos
+  exact ⟨q,List.mem_of_mem_erase hq,(spaced_choice h hp).1 q hq⟩
+
+theorem identical_review {xs : List Point} (h : spaced xs) (size : 2 ≤ xs.length)
+    (n : Nat) (done : Domains) (uniform : ∀ ys ∈ done, ys = xs) :
+    reviewRows (List.replicate n xs) done = done ++ List.replicate n xs := by
+  induction n generalizing done with
+  | zero => simp [reviewRows]
+  | succ n ih =>
+    have keep : xs.filter (supported (List.replicate n xs ++ done)) = xs := by
+      apply List.filter_eq_self.mpr
+      intro p hp
+      apply (supported_spec _ _).mpr
+      intro ys hy
+      have eq : ys = xs := by
+        rcases List.mem_append.mp hy with a | b
+        · exact (List.mem_replicate.mp a).2
+        · exact uniform _ b
+      rw [eq]
+      exact spaced_partner h size hp
+    rw [List.replicate_succ,reviewRows,keep,ih, List.append_assoc]
+    · rfl
+    · intro ys hy
+      rcases List.mem_append.mp hy with a | b
+      · exact uniform _ a
+      · simpa using b
+
+theorem identical_pass {xs : List Point} (h : spaced xs) (size : 2 ≤ xs.length)
+    (n : Nat) : passesSupport (List.replicate n xs) = true := by
+  have eq := identical_review h size n [] (by simp)
+  have no : (List.replicate n xs).any List.isEmpty = false := by
+    apply List.any_eq_false.mpr
+    intro ys mem empty
+    have e := (List.mem_replicate.mp mem).2
+    rw [e,List.isEmpty_iff] at empty
+    simp [empty] at size
+  simp [passesSupport,supportPass,eq,no]
+
+theorem singleton_failure (p : Point) :
+    passesSupport [[p],[p]] = false := by
+  simp [passesSupport,supportPass,reviewRows,supported,sqDist]
+
+theorem seat_threshold (n k : Nat) (xs : List Point) (h : spaced xs)
+    (len : xs.length = n+1) :
+    viable k (List.replicate (n+2) xs) = true ↔ k < n := by
+  induction n generalizing k xs with
+  | zero =>
+    match xs with
+    | [] => simp at len
+    | [p] =>
+      constructor
+      · intro ok
+        have base := viable_mono (Nat.zero_le k) _ ok
+        change passesSupport [[p],[p]] = true at base
+        rw [singleton_failure] at base
+        contradiction
+      · omega
+    | _ :: _ :: _ => simp at len
+  | succ n ih =>
+    have pass := identical_pass h (by omega) (n+1+2)
+    cases k with
+    | zero => exact iff_of_true pass (by omega)
+    | succ k =>
+      rw [List.replicate_succ] at pass ⊢
+      rw [viable,pass,Bool.true_and,List.any_eq_true]
+      constructor
+      · rintro ⟨p,hp,next⟩
+        rw [spaced_restrict h hp] at next
+        have e := (ih k _ (spaced_choice h hp).2
+          (by rw [List.length_erase_of_mem hp,len]; omega)).mp next
+        omega
+      · intro lt
+        obtain ⟨p,hp⟩ := List.exists_mem_of_length_pos (show 0 < xs.length by omega)
+        refine ⟨p,hp,?_⟩
+        rw [spaced_restrict h hp]
+        apply (ih k _ (spaced_choice h hp).2
+          (by rw [List.length_erase_of_mem hp,len]; omega)).mpr
+        omega
+
+def seatLine (n : Nat) := (List.range n).map fun i => oddCenter (i,0)
+
+theorem seatLine_spaced (n : Nat) : spaced (seatLine n) := by
+  apply List.pairwise_map.mpr
+  apply List.nodup_range.imp
+  intro i j ne
+  exact odd_separated (fun e => ne (congrArg Prod.fst e))
+
+def depthWitness (k : Nat) := List.replicate (k+3) (seatLine (k+2))
+
+theorem depth_strict (k : Nat) :
+    viable k (depthWitness k) = true ∧ viable (k+1) (depthWitness k) = false ∧
+      domainCount (depthWitness k) = 0 := by
+  have e (m : Nat) : viable m (depthWitness k) = true ↔ m < k+1 :=
+    seat_threshold (k+1) m _ (seatLine_spaced (k+2)) (by simp [seatLine])
+  have fail : viable (k+1) (depthWitness k) = false :=
+    Bool.eq_false_iff.mpr (fun ok => (Nat.lt_irrefl _) ((e _).mp ok))
+  exact ⟨(e k).mpr (by omega),fail,failed_probe _ _ fail⟩
+
+end SeatThreshold
 end Packing
