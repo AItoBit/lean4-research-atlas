@@ -6708,4 +6708,151 @@ theorem duplicate_tally_change :
     bonusWinners (countWinners xs) 0 = 2 ∧
       bonusWinners (countWinners (representatives xs)) 0 = 1 := by decide
 
+abbrev DiskBlock := PrizeDisk × Nat
+
+def expandBlocks (bs : List DiskBlock) :=
+  bs.flatMap (fun b => List.replicate b.2 b.1)
+
+def blockSupport (bs : List DiskBlock) :=
+  (bs.filter (fun b => decide (0 < b.2))).map Prod.fst
+
+theorem support_exact (a : PrizeDisk) (bs : List DiskBlock) :
+    a ∈ blockSupport bs ↔ a ∈ expandBlocks bs := by
+  induction bs with
+  | nil => simp [blockSupport,expandBlocks]
+  | cons b bs ih =>
+    unfold blockSupport expandBlocks at *
+    cases b with
+    | mk x n =>
+      cases n with
+      | zero => simp [ih]
+      | succ n => simp [List.mem_replicate,ih]
+
+theorem support_value (bs : List DiskBlock) (d : Nat) :
+    bonusValue (blockSupport bs) d = bonusValue (expandBlocks bs) d := by
+  have monotone (xs ys : List PrizeDisk) (sub : xs ⊆ ys) :
+      bonusValue xs d ≤ bonusValue ys d := by
+    apply reward_monotone
+    intro a ha
+    obtain ⟨x,hx,rfl⟩ := List.mem_map.mp ha
+    exact ⟨bonus d x,List.mem_map_of_mem (sub hx),rfl,Nat.le_refl _⟩
+  exact Nat.le_antisymm (monotone _ _ (fun a h => (support_exact a bs).mp h))
+    (monotone _ _ (fun a h => (support_exact a bs).mpr h))
+
+def selectionSum (w : List PrizeDisk → Nat) (k : Nat) (xs pre : List PrizeDisk) :=
+  foldCompatible (fun ys n => w ys + n) k xs pre 0
+
+theorem sum_offset (w : List PrizeDisk → Nat) (k : Nat) (xs pre : List PrizeDisk) (n : Nat) :
+    foldCompatible (fun ys m => w ys + m) k xs pre n = selectionSum w k xs pre + n := by
+  unfold selectionSum
+  induction xs generalizing k pre n with
+  | nil => cases k <;> simp [foldCompatible]
+  | cons x xs ih =>
+    cases k with
+    | zero => simp [foldCompatible]
+    | succ k =>
+      rw [foldCompatible,foldCompatible]
+      split
+      · rw [ih (k+1),ih (k+1) pre (foldCompatible _ k xs (pre ++ [x]) 0),
+          ih k _ n,Nat.add_assoc]
+      · exact ih _ _ _
+
+theorem sum_cons_step (w : List PrizeDisk → Nat) (k : Nat) (x : PrizeDisk)
+    (xs pre : List PrizeDisk) :
+    selectionSum w (k+1) (x::xs) pre = selectionSum w (k+1) xs pre +
+      (if canExtend pre x then selectionSum w k xs (pre ++ [x]) else 0) := by
+  unfold selectionSum
+  rw [foldCompatible]
+  split
+  · exact sum_offset _ _ _ _ _
+  · simp
+
+theorem reject_copy (pre : List PrizeDisk) (x : PrizeDisk) (ok : prizeValid (pre ++ [x])) :
+    canExtend (pre ++ [x]) x = false := by
+  cases h : canExtend (pre ++ [x]) x with
+  | false => rfl
+  | true =>
+    have invalid := duplicate_prefix_bad (pre.map Prod.fst) x.1
+    have valid := (extend_iff ok x).mp h
+    unfold prizeValid at valid
+    exact False.elim (invalid (by simpa only [List.map_append,List.map_cons,List.map_nil] using valid))
+
+theorem skip_copies (w : List PrizeDisk → Nat) (k n : Nat) (x : PrizeDisk)
+    (xs pre : List PrizeDisk) (blocked : canExtend pre x = false) :
+    selectionSum w k (List.replicate n x ++ xs) pre = selectionSum w k xs pre := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    cases k with
+    | zero => simp [selectionSum,foldCompatible]
+    | succ k =>
+      rw [List.replicate_succ,List.cons_append,sum_cons_step,ih]
+      simp [blocked]
+
+theorem sum_block_step (w : List PrizeDisk → Nat) (k n : Nat) (x : PrizeDisk)
+    (xs pre : List PrizeDisk) (ok : prizeValid pre) :
+    selectionSum w (k+1) (List.replicate n x ++ xs) pre =
+      selectionSum w (k+1) xs pre +
+        (if canExtend pre x then n * selectionSum w k xs (pre ++ [x]) else 0) := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [List.replicate_succ,List.cons_append,sum_cons_step,ih]
+    cases h : canExtend pre x with
+    | false => simp
+    | true =>
+      have blocked := reject_copy pre x ((extend_iff ok x).mp h)
+      simp [skip_copies w k n x xs _ blocked,Nat.succ_mul,Nat.add_assoc]
+
+def blockSum (w : List PrizeDisk → Nat) : Nat → List DiskBlock → List PrizeDisk → Nat
+  | 0, _, pre => w pre
+  | _+1, [], pre => w pre
+  | k+1, b::bs, pre =>
+    blockSum w (k+1) bs pre +
+      if b.2 = 0 then 0 else if canExtend pre b.1 then
+        b.2 * blockSum w k bs (pre ++ [b.1]) else 0
+
+theorem block_sum_exact (w : List PrizeDisk → Nat) (k : Nat) (bs : List DiskBlock)
+    (pre : List PrizeDisk) (ok : prizeValid pre) :
+    blockSum w k bs pre = selectionSum w k (expandBlocks bs) pre := by
+  induction bs generalizing k pre with
+  | nil => cases k <;> simp [selectionSum,blockSum,expandBlocks,foldCompatible]
+  | cons b bs ih =>
+    cases k with
+    | zero => simp [selectionSum,blockSum,foldCompatible]
+    | succ k =>
+      change _ = selectionSum w (k+1) (List.replicate b.2 b.1 ++ expandBlocks bs) pre
+      rw [blockSum,sum_block_step _ _ _ _ _ _ ok,ih _ _ ok]
+      cases h : canExtend pre b.1 with
+      | false => simp
+      | true =>
+        rw [ih _ _ ((extend_iff ok b.1).mp h)]
+        by_cases z : b.2 = 0 <;> simp [z]
+
+theorem block_weight (w : List PrizeDisk → Nat) (bs : List DiskBlock) :
+    blockSum w 4 bs [] = totalWeight (prizeChoices (expandBlocks bs)) w := by
+  rw [block_sum_exact _ _ _ _ (by simp [prizeValid,fractionValid]),selectionSum,
+    compatible_choices]
+  rfl
+
+def blockWinners (bs : List DiskBlock) (d : Nat) :=
+  let v := bonusValue (blockSupport bs) d
+  blockSum (fun ys => if prize ys + ys.length*d = v then 1 else 0) 4 bs []
+
+theorem block_winners_exact (bs : List DiskBlock) (d : Nat) :
+    blockWinners bs d = (winnersAt (expandBlocks bs) d).length := by
+  simp only [blockWinners,support_value,block_weight,winnersAt]
+  generalize bonusValue (expandBlocks bs) d = v
+  generalize prizeChoices (expandBlocks bs) = rows
+  induction rows with
+  | nil => rfl
+  | cons ys rows ih =>
+    unfold totalWeight at *
+    by_cases h : prize ys + ys.length*d = v <;> simp [List.filter,h,ih] <;> omega
+
+theorem million_copies :
+    let a : PrizeDisk := (⟨(1,1),1,by decide⟩,3)
+    let b : PrizeDisk := (⟨(3,3),1,by decide⟩,5)
+    blockWinners [(a,1000000),(b,1000000)] 0 = 1000000000000 := by decide
+
 end Packing

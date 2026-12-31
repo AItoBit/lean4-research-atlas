@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Seven distinct legal locations are necessary and sufficient for three positive ties | How can multiplicities be preserved when merging records? |
+| Geometry | Exact winner counts for blocks of repeated disks | Which reorderings preserve the count? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -795,9 +795,15 @@ The reduction `representatives` removes disks outside the square, then keeps a h
 
 These two comparisons preserve winning sizes at every uniform bonus. The seven-record lower bound therefore applies to the distinct legal locations themselves. The construction for arbitrary positive a < b < c attains equality. Multiplicities need separate treatment. For instance, two weight-seven copies of the same center give two winning singletons before reduction and one after it.
 
+### Counting winners without expanding copies
+
+A block represents consecutive copies of one disk with the same reward. Any feasible selection uses at most one copy. Skipping the block gives one continuation, while choosing a disk from a block of size m gives m ways to realize each compatible continuation. Empty blocks contribute only the skip branch.
+
+In Packing, `block_winners_exact` proves that this count agrees with the length of the list of optimal selections after expansion. For two compatible disks with rewards 3 and 5 and a million copies each, `million_copies` checks that exactly one trillion pairs win at zero bonus. The count distinguishes input positions even when the geometric choices coincide.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,185 nonblank lines and 1,357 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,315 nonblank lines and 1,368 theorem declarations including private lemmas.
 
 ```sh
 lake build
