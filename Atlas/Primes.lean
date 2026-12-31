@@ -3237,4 +3237,190 @@ theorem repeated_layer (block : List Nat) (old : Layers) (xs : List Nat) :
     markLayers (block :: block :: old) xs = markLayers (block :: old) xs :=
   mark_idempotent block (markLayers old xs)
 
+def intersectResults (xs : List Nat) (results : List (List Nat)) :=
+  xs.filter (fun x => results.all (fun ys => ys.contains x))
+
+def independentBlocks (layers : Layers) (xs : List Nat) :=
+  layers.map (fun block => markBlock block xs)
+
+theorem survives_materialize (layers : Layers) (x : Nat) :
+    survivesBlock (materialize layers) x = true ↔
+      ∀ block ∈ layers, survivesBlock block x = true := by
+  induction layers with
+  | nil => simp [survivesBlock,materialize]
+  | cons block older ih =>
+    rw [materialize,List.forall_mem_cons,← ih]
+    simp only [survivesBlock,List.all_append,Bool.and_eq_true]
+    exact and_comm
+
+theorem intersect_correct (layers : Layers) (xs : List Nat) :
+    intersectResults xs (independentBlocks layers xs) = markLayers layers xs := by
+  rw [markLayers_eq,markBlock_filter,intersectResults]
+  apply List.filter_congr
+  intro x hx
+  apply Bool.eq_iff_iff.mpr
+  rw [List.all_eq_true,survives_materialize]
+  constructor
+  · intro test block hb
+    have mem := List.contains_iff_mem.mp (test (markBlock block xs)
+      (List.mem_map_of_mem hb))
+    rw [markBlock_filter] at mem
+    exact (List.mem_filter.mp mem).2
+  · intro all ys hy
+    obtain ⟨block,hb,rfl⟩ := List.mem_map.mp hy
+    rw [List.contains_iff_mem,markBlock_filter]
+    exact List.mem_filter.mpr ⟨hx,all block hb⟩
+
+theorem intersection_ext {a b : List (List Nat)}
+    (same : ∀ ys, ys ∈ a ↔ ys ∈ b) (xs : List Nat) :
+    intersectResults xs a = intersectResults xs b := by
+  apply List.filter_congr
+  intro x _
+  apply Bool.eq_iff_iff.mpr
+  simp only [List.all_eq_true,same]
+
+theorem intersection_merge (xs : List Nat) (a b : Layers) :
+    intersectResults xs (a ++ b) = intersectResults (intersectResults xs a) b := by
+  unfold intersectResults
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro x _
+  rw [List.all_append,Bool.and_comm]
+
+def maskFor (block xs : List Nat) : List Bool :=
+  xs.map (survivesBlock block)
+
+def combineMasks : List Bool → List Bool → List Bool
+  | a :: as, b :: bs => (a && b) :: combineMasks as bs
+  | _, _ => []
+
+def applyMask : List Bool → List Nat → List Nat
+  | true :: bits, x :: xs => x :: applyMask bits xs
+  | false :: bits, _ :: xs => applyMask bits xs
+  | _, _ => []
+
+theorem combine_aligned (a b xs : List Nat) :
+    combineMasks (maskFor a xs) (maskFor b xs) = maskFor (a ++ b) xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    unfold maskFor at *
+    rw [List.map_cons,List.map_cons,List.map_cons,combineMasks,ih]
+    simp only [survivesBlock,List.all_append]
+
+theorem apply_aligned (block xs : List Nat) :
+    applyMask (maskFor block xs) xs = markBlock block xs := by
+  rw [markBlock_filter]
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    unfold maskFor at *
+    rw [List.map_cons,List.filter_cons]
+    cases h : survivesBlock block x <;> simp [applyMask,ih]
+
+def reduceMasks (width : Nat) : List (List Bool) → List Bool
+  | [] => List.replicate width true
+  | bits :: rest => combineMasks (reduceMasks width rest) bits
+
+theorem reduce_aligned (layers : Layers) (xs : List Nat) :
+    reduceMasks xs.length (layers.map (fun b => maskFor b xs)) =
+      maskFor (materialize layers) xs := by
+  induction layers with
+  | nil =>
+    simp only [List.map_nil,reduceMasks,materialize]
+    induction xs with
+    | nil => rfl
+    | cons x xs ih =>
+      rw [List.length_cons,List.replicate_succ,ih]
+      rfl
+  | cons b bs ih =>
+    rw [List.map_cons,reduceMasks,ih,combine_aligned,materialize]
+
+def maskedSieve (layers : Layers) (xs : List Nat) : List Nat :=
+  applyMask (reduceMasks xs.length (layers.map (fun b => maskFor b xs))) xs
+
+theorem masked_correct (layers : Layers) (xs : List Nat) :
+    maskedSieve layers xs = markLayers layers xs := by
+  rw [maskedSieve,reduce_aligned,apply_aligned,markLayers_eq]
+
+theorem masked_intersection (layers : Layers) (xs : List Nat) :
+    maskedSieve layers xs = intersectResults xs (independentBlocks layers xs) := by
+  rw [masked_correct,intersect_correct]
+
+theorem combine_length (a b : List Bool) :
+    (combineMasks a b).length = min a.length b.length := by
+  induction a generalizing b with
+  | nil => simp [combineMasks]
+  | cons x xs ih =>
+    cases b with
+    | nil => simp [combineMasks]
+    | cons y ys =>
+      rw [combineMasks,List.length_cons,ih,List.length_cons,List.length_cons]
+      omega
+
+theorem combine_assoc (a b c : List Bool) :
+    combineMasks (combineMasks a b) c = combineMasks a (combineMasks b c) := by
+  induction a generalizing b c with
+  | nil => rfl
+  | cons x xs ih =>
+    cases b <;> cases c <;> simp [combineMasks,ih,Bool.and_assoc]
+
+theorem combine_comm (a b : List Bool) : combineMasks a b = combineMasks b a := by
+  induction a generalizing b with
+  | nil => cases b <;> rfl
+  | cons x xs ih =>
+    cases b <;> simp [combineMasks,ih,Bool.and_comm]
+
+theorem combine_self (a : List Bool) : combineMasks a a = a := by
+  induction a with
+  | nil => rfl
+  | cons x xs ih => simp [combineMasks,ih]
+
+theorem reduction_permutation {a b : List (List Bool)} (perm : a.Perm b) (width : Nat) :
+    reduceMasks width a = reduceMasks width b := by
+  induction perm with
+  | nil => rfl
+  | cons x _ ih => rw [reduceMasks,reduceMasks,ih]
+  | swap x y rest =>
+    simp only [reduceMasks,combine_assoc]
+    rw [combine_comm x y]
+  | trans _ _ left right => exact left.trans right
+
+def checkedMasks (xs : List Nat) (masks : List (List Bool)) : Option (List Nat) :=
+  if masks.all (fun m => decide (m.length = xs.length)) then
+    some (applyMask (reduceMasks xs.length masks) xs)
+  else none
+
+theorem checked_accepts (xs : List Nat) (masks : List (List Bool)) :
+    (checkedMasks xs masks).isSome = true ↔ ∀ m ∈ masks, m.length = xs.length := by
+  unfold checkedMasks
+  simp only [List.all_eq_true,decide_eq_true_eq]
+  split <;> simp_all
+
+theorem checked_rejects {xs : List Nat} {masks : List (List Bool)}
+    {bad : List Bool} (mem : bad ∈ masks) (wrong : bad.length ≠ xs.length) :
+    checkedMasks xs masks = none := by
+  have neg := fun h => wrong ((checked_accepts xs masks).mp h bad mem)
+  cases eq : checkedMasks xs masks with
+  | none => rfl
+  | some ys => exact False.elim (neg (by simp [eq]))
+
+theorem checked_exact {xs : List Nat} {layers : Layers} {masks : List (List Bool)}
+    (jobs : masks.Perm (layers.map (fun b => maskFor b xs))) :
+    checkedMasks xs masks = some (markLayers layers xs) := by
+  have sizes : ∀ m ∈ masks, m.length = xs.length := by
+    intro m hm
+    obtain ⟨b,_,rfl⟩ := List.mem_map.mp (jobs.mem_iff.mp hm)
+    simp [maskFor]
+  rw [checkedMasks,if_pos (List.all_eq_true.mpr (fun m hm => decide_eq_true (sizes m hm))),
+    reduction_permutation jobs]
+  exact congrArg some (masked_correct layers xs)
+
+theorem checked_cache_segment {upper start len : Nat} (cache : LayerCache upper)
+    (lo : 2 ≤ start) (hi : start+len ≤ upper+1) {masks : List (List Bool)}
+    (jobs : masks.Perm (cache.layers.map (fun b => maskFor b (List.range' start len)))) :
+    checkedMasks (List.range' start len) masks = some (primeSchedule start len) := by
+  rw [checked_exact jobs,markLayers_eq,cache.valid,← segment_correct lo hi]
+  rfl
+
 end Primes

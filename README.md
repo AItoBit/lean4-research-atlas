@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | A block cache preserves results under arbitrary traversal order | Can independently filtered blocks be combined by intersection? |
+| Primes | Independent Boolean masks preserve ordered sieve results | Can job identifiers detect missing or duplicated masks? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -153,9 +153,15 @@ The alternative layeredPrime prepends each nonempty extension as one block. The 
 
 Theorem layer_permutation proves that changing block order preserves the survivor list. Theorem repeated_layer handles a duplicate block, and newestFirst_eq verifies an alternative traversal. These claims concern the functional representation and output. Physical allocation and elapsed time have not been measured.
 
+### Independent filter results
+
+Each block can filter the original candidate list independently. Theorem intersect_correct proves that retaining candidates found in every result gives the sequential sieve output, preserving order and multiplicity. Alternatively, each block computes an aligned Boolean mask. Pointwise AND is associative, commutative and idempotent. Theorem masked_intersection connects both implementations.
+
+The checked reducer rejects any mask with a mismatched length. Theorem checked_cache_segment requires the returned masks to be a permutation of the expected outputs for the same candidates. Length checks alone cannot detect missing jobs or incorrect bits. The implementation establishes functional correctness without launching parallel workers.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,128 nonblank lines and 416 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,288 nonblank lines and 434 theorem declarations including private lemmas.
 
 ```sh
 lake build
