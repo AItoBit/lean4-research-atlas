@@ -246,9 +246,30 @@ import Atlas.Packing
 -- [1, 4, 79, 3600, 281571]
 ```
 
+### Cached counts
+
+Use memoRun n for side 2n+1. Each layer stores counts for one fixed suffix of tiles. The invariant soundCache ties every entry to its square and suffix. Use emptySweep for a fresh run. Reusing raw caches across different problems can give incorrect results. Theorem memo_count_eq proves equality with enumeration and memo_warm proves that repeating the query leaves the completed cache unchanged.
+
+| Side | Optimal sets | Cached entries |
+| --- | ---: | ---: |
+| 7 | 3,600 | 375 |
+| 9 | 281,571 | 2,746 |
+| 11 | 32,572,756 | 16,149 |
+| 13 | 5,109,144,543 | 82,816 |
+
+These are runtime evaluations. One local Lean 4.19 interpreter run measured 81 ms with caching versus 7,790 ms for sweepCount at side 9 using IO.monoMsNow. Timings depend on the machine.
+
+```lean
+import Atlas.Packing
+open Packing
+#eval (List.range 7).map fun n =>
+  let (v, cache) := memoRun n
+  (2*n+1, v, cacheSize cache)
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,108 nonblank lines and 614 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,235 nonblank lines and 624 theorem declarations including private lemmas.
 
 ```sh
 lake build

@@ -1,3 +1,5 @@
+import Std.Data.HashMap.Lemmas
+
 namespace Packing
 
 abbrev Point := Int × Int
@@ -763,5 +765,153 @@ def sweepCount (n : Nat) :=
 theorem sweep_count_eq (n : Nat) : sweepCount n = (optima n).length := by
   unfold sweepCount optima
   rw [sweep_exact _ _ (cells_ordered n) _ (fun _ _ _ => rfl),weight_one]
+
+abbrev BoundaryMap := Std.HashMap (List Point) Nat
+
+inductive SweepCache where
+  | stop
+  | layer (entries : BoundaryMap) (child : SweepCache)
+
+def emptySweep : List (Nat × Nat) → SweepCache
+  | [] => .stop
+  | _ :: cs => .layer ∅ (emptySweep cs)
+
+def cacheSize : SweepCache → Nat
+  | .stop => 0
+  | .layer entries child => entries.size + cacheSize child
+
+def suffixCount (s : Int) (todo : List (Nat × Nat)) :=
+  sweep s todo.reverse (fun _ => 1)
+
+theorem suffix_step (s : Int) (c : Nat × Nat) (cs : List (Nat × Nat)) :
+    suffixCount s (c :: cs) = advance s c (suffixCount s cs) := by
+  simp [suffixCount,sweep,List.foldl_append]
+
+def agrees (m : BoundaryMap) (f : List Point → Nat) : Prop :=
+  ∀ ps v, m[ps]? = some v → v = f ps
+
+theorem agrees_insert {m : BoundaryMap} {f : List Point → Nat}
+    (h : agrees m f) (ps : List Point) {v : Nat} (hv : v = f ps) :
+    agrees (m.insert ps v) f := by
+  intro qs u hu
+  rw [Std.HashMap.getElem?_insert] at hu
+  split at hu
+  · next eq =>
+      have e : ps = qs := eq_of_beq eq
+      subst qs
+      exact (Option.some.inj hu).symm.trans hv
+  · exact h qs u hu
+
+def soundCache (s : Int) : List (Nat × Nat) → SweepCache → Prop
+  | [], .stop => True
+  | c :: cs, .layer m child =>
+      agrees m (suffixCount s (c :: cs)) ∧ soundCache s cs child
+  | _, _ => False
+
+theorem empty_sound (s : Int) (cs : List (Nat × Nat)) :
+    soundCache s cs (emptySweep cs) := by
+  induction cs with
+  | nil => trivial
+  | cons c cs ih =>
+    rw [emptySweep,soundCache]
+    exact ⟨by intro ps v h; simp at h,ih⟩
+
+abbrev Counter := List Point → SweepCache → Nat × SweepCache
+
+def sumBranches (run : Counter) : List (List Point) → SweepCache → Nat × SweepCache
+  | [], cache => (0,cache)
+  | ps :: rest, cache =>
+      let (x,next) := run ps cache
+      let (y,last) := sumBranches run rest next
+      (x+y,last)
+
+def correctCounter (s : Int) (cs : List (Nat × Nat)) (run : Counter) : Prop :=
+  ∀ ps cache, soundCache s cs cache →
+    (run ps cache).1 = suffixCount s cs ps ∧ soundCache s cs (run ps cache).2
+
+theorem sumBranches_correct {s : Int} {cs : List (Nat × Nat)} {run : Counter}
+    (ok : correctCounter s cs run) (ls : List (List Point)) (cache : SweepCache)
+    (h : soundCache s cs cache) :
+    (sumBranches run ls cache).1 = totalWeight ls (suffixCount s cs) ∧
+      soundCache s cs (sumBranches run ls cache).2 := by
+  induction ls generalizing cache with
+  | nil => exact ⟨rfl,h⟩
+  | cons ps rest ih =>
+    obtain ⟨x,hx⟩ := ok ps cache h
+    obtain ⟨y,hy⟩ := ih _ hx
+    exact ⟨(congrArg (· + _) x).trans (congrArg (_ + ·) y),hy⟩
+
+def memoSweep (s : Int) : List (Nat × Nat) → Counter
+  | [], _, cache => (1,cache)
+  | _ :: _, _, .stop => (0,.stop)
+  | c :: cs, ps, .layer m child =>
+      let key := nearRow c.1 ps
+      match m[key]? with
+      | some v => (v,.layer m child)
+      | none =>
+          let (v,next) := sumBranches (memoSweep s cs) (extendTile s c key) child
+          (v,.layer (m.insert key v) next)
+
+theorem suffix_local (s : Int) (c : Nat × Nat) (cs : List (Nat × Nat)) :
+    LocalWeight c.1 (suffixCount s (c :: cs)) := by
+  rw [suffix_step]
+  exact advance_local _ _ _
+
+theorem memo_correct (s : Int) (cs : List (Nat × Nat)) :
+    correctCounter s cs (memoSweep s cs) := by
+  induction cs with
+  | nil => intro ps cache h; exact ⟨rfl,h⟩
+  | cons c cs ih =>
+    intro ps cache h
+    cases cache with
+    | stop => exact False.elim h
+    | layer m child =>
+      rw [soundCache] at h
+      have loc := suffix_local s c cs ps
+      cases lookup : m[nearRow c.1 ps]? with
+      | some v =>
+        simp only [memoSweep,lookup,soundCache]
+        exact ⟨(h.1 _ _ lookup).trans loc,h⟩
+      | none =>
+        obtain ⟨eq,next⟩ := sumBranches_correct ih (extendTile s c (nearRow c.1 ps)) child h.2
+        rw [show totalWeight (extendTile s c (nearRow c.1 ps)) (suffixCount s cs) =
+          suffixCount s (c :: cs) ps by rw [suffix_step]; rfl] at eq
+        simp only [memoSweep,lookup,soundCache]
+        exact ⟨eq,agrees_insert h.1 _ (eq.trans loc.symm),next⟩
+
+def memoRun (n : Nat) :=
+  let todo := (cells (List.range n) n).reverse
+  memoSweep (2*(n:Int)+1) todo [] (emptySweep todo)
+
+theorem memo_count_eq (n : Nat) : (memoRun n).1 = (optima n).length := by
+  rw [← sweep_count_eq]
+  unfold memoRun
+  have r := (memo_correct (2*(n:Int)+1) (cells (List.range n) n).reverse []
+    _ (empty_sound _ _)).1
+  simpa only [suffixCount,List.reverse_reverse,sweepCount] using r
+
+theorem memo_same_boundary (s : Int) (c : Nat × Nat) (cs : List (Nat × Nat))
+    {ps qs : List Point} (e : nearRow c.1 ps = nearRow c.1 qs) (cache : SweepCache) :
+    memoSweep s (c :: cs) ps cache = memoSweep s (c :: cs) qs cache := by
+  cases cache <;> simp only [memoSweep,e]
+
+theorem memo_repeat (s : Int) (cs : List (Nat × Nat)) (ps : List Point)
+    (cache : SweepCache) :
+    memoSweep s cs ps (memoSweep s cs ps cache).2 = memoSweep s cs ps cache := by
+  cases cs with
+  | nil => rfl
+  | cons c cs =>
+    cases cache with
+    | stop => rfl
+    | layer m child =>
+      cases lookup : m[nearRow c.1 ps]? with
+      | some v => simp only [memoSweep,lookup]
+      | none => simp [memoSweep,lookup,Std.HashMap.getElem?_insert]
+
+theorem memo_warm (n : Nat) :
+    memoSweep (2*(n:Int)+1) (cells (List.range n) n).reverse [] (memoRun n).2 =
+      ((optima n).length,(memoRun n).2) := by
+  rw [← memo_count_eq]
+  exact memo_repeat _ _ _ _
 
 end Packing
