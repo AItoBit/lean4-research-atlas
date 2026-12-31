@@ -5824,13 +5824,20 @@ def streamedTable (xs : List PrizeDisk) : RewardTable :=
   let s := streamedState xs
   (s.2.take (s.1+1)).reverse
 
+theorem take_initial_range {m n : Nat} (h : m ≤ n) :
+    (List.range n).take m = List.range m := by
+  apply List.ext_getElem
+  · simp [Nat.min_eq_left h]
+  · intro i hi hj
+    simp
+
 theorem streamed_table_exact (xs : List PrizeDisk) :
     streamedTable xs = rewardTable xs := by
   have cap := (table_size xs).2
   rw [(table_size xs).1] at cap
   unfold maxCount at cap
-  simp only [streamedTable,streamed_summary,summarizeRows,rewardTable,List.take_map,
-    List.take_range,Nat.min_eq_left cap,List.reverse_map]
+  simp only [streamedTable,streamed_summary,summarizeRows,rewardTable,← List.map_take,
+    take_initial_range cap,List.map_reverse]
 
 theorem streamed_value (xs : List PrizeDisk) (d : Nat) :
     tableValue (streamedTable xs) d = bonusValue xs d := by
