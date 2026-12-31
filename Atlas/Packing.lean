@@ -3686,9 +3686,65 @@ theorem dilate_comp (a b : Int) (p : Point) :
     dilate a (dilate b p) = dilate (a*b) p := by
   simp [dilate,Int.mul_assoc]
 
-theorem grid_exact {p : FractionCenter} {ps : List FractionCenter} (hp : p ∈ ps) :
-    dilate p.den (onGrid (commonScale ps) p) = dilate (commonScale ps) p.num := by
-  obtain ⟨k,_,eq⟩ := common_factor hp
+def CoversGrid (ps : List FractionCenter) (d : Int) : Prop :=
+  0 < d ∧ ∀ p ∈ ps, ∃ k : Int, 0 < k ∧ d = p.den*k
+
+theorem product_covers (ps : List FractionCenter) : CoversGrid ps (commonScale ps) :=
+  ⟨common_positive ps,fun _ hp => common_factor hp⟩
+
+def leastGrid : List FractionCenter → Nat
+  | [] => 1
+  | p::ps => Nat.lcm p.den.toNat (leastGrid ps)
+
+theorem least_positive (ps : List FractionCenter) : 0 < leastGrid ps := by
+  induction ps with
+  | nil => decide
+  | cons p ps ih =>
+    have hp := p.positive
+    rw [leastGrid]
+    exact Nat.pos_of_ne_zero (Nat.lcm_ne_zero (by omega) (by omega))
+
+theorem least_dvd_iff (ps : List FractionCenter) (n : Nat) :
+    leastGrid ps ∣ n ↔ ∀ p ∈ ps, p.den.toNat ∣ n := by
+  induction ps with
+  | nil => simp [leastGrid]
+  | cons p ps ih =>
+    rw [leastGrid,List.forall_mem_cons,← ih]
+    exact ⟨fun h => ⟨Nat.dvd_trans (Nat.dvd_lcm_left _ _) h,
+      Nat.dvd_trans (Nat.dvd_lcm_right _ _) h⟩,fun h => Nat.lcm_dvd h.1 h.2⟩
+
+theorem least_covers (ps : List FractionCenter) : CoversGrid ps (leastGrid ps : Int) := by
+  have pos := least_positive ps
+  refine ⟨by omega,?_⟩
+  intro p hp
+  obtain ⟨k,hk⟩ := (least_dvd_iff ps (leastGrid ps)).mp (Nat.dvd_refl _) p hp
+  have kn : k ≠ 0 := by
+    intro e
+    rw [e,Nat.mul_zero] at hk
+    omega
+  have hp' := p.positive
+  refine ⟨(k : Int),by omega,?_⟩
+  rw [hk,Int.natCast_mul,show (p.den.toNat : Int) = p.den by omega]
+
+theorem least_minimal {ps : List FractionCenter} {d : Int} (hd : CoversGrid ps d) :
+    (leastGrid ps : Int) ≤ d := by
+  have pos := hd.1
+  have dvd : leastGrid ps ∣ d.toNat := by
+    apply (least_dvd_iff ps _).mpr
+    intro p hp
+    obtain ⟨k,hk,eq⟩ := hd.2 p hp
+    have hp' := p.positive
+    refine ⟨k.toNat,?_⟩
+    have e : ((p.den.toNat * k.toNat : Nat) : Int) = d := by
+      rw [Int.natCast_mul,show (p.den.toNat : Int) = p.den by omega,
+        show (k.toNat : Int) = k by omega,← eq]
+    omega
+  have := Nat.le_of_dvd (show 0 < d.toNat by omega) dvd
+  omega
+
+theorem grid_exact {p : FractionCenter} {ps : List FractionCenter} {d : Int} (hd : CoversGrid ps d) (hp : p ∈ ps) :
+    dilate p.den (onGrid d p) = dilate d p.num := by
+  obtain ⟨k,_,eq⟩ := hd.2 p hp
   rw [onGrid,eq,Int.mul_ediv_cancel_left k (Int.ne_of_gt p.positive),dilate_comp]
 
 theorem dilate_sep_iff {k : Int} (hk : 0 < k) (r : Int) (p q : Point) :
@@ -3705,23 +3761,23 @@ def fractionSep (p q : FractionCenter) : Prop :=
 def fractionValid (ps : List FractionCenter) : Prop :=
   (∀ p ∈ ps, inside (4*p.den) p.den p.num = true) ∧ ps.Pairwise fractionSep
 
-theorem grid_pair {ps : List FractionCenter} {p q : FractionCenter}
+theorem grid_pair {ps : List FractionCenter} {d : Int} (hd : CoversGrid ps d) {p q : FractionCenter}
     (hp : p ∈ ps) (hq : q ∈ ps) :
-    separated (commonScale ps) (onGrid (commonScale ps) p) (onGrid (commonScale ps) q)
+    separated d (onGrid d p) (onGrid d q)
       ↔ fractionSep p q := by
   unfold fractionSep
   rw [← dilate_sep_iff (Int.mul_pos p.positive q.positive),
-      ← dilate_sep_iff (common_positive ps) (p.den*q.den)]
+      ← dilate_sep_iff (hd.1) (p.den*q.den)]
   have comm (a b : Int) (x : Point) : dilate a (dilate b x) = dilate b (dilate a x) := by
     rw [dilate_comp,dilate_comp,Int.mul_comm]
-  rw [Int.mul_comm (p.den*q.den) (commonScale ps),← dilate_comp p.den q.den,
-    comm p.den q.den,grid_exact hp,comm q.den (commonScale ps),
-    ← dilate_comp p.den q.den,grid_exact hq,comm p.den (commonScale ps)]
+  rw [Int.mul_comm (p.den*q.den) d,← dilate_comp p.den q.den,
+    comm p.den q.den,grid_exact hd hp,comm q.den d,
+    ← dilate_comp p.den q.den,grid_exact hd hq,comm p.den d]
 
-theorem grid_inside {ps : List FractionCenter} {p : FractionCenter} (hp : p ∈ ps) :
-    inside (4*commonScale ps) (commonScale ps) (onGrid (commonScale ps) p) = true ↔
+theorem grid_inside {ps : List FractionCenter} {d : Int} (hd : CoversGrid ps d) {p : FractionCenter} (hp : p ∈ ps) :
+    inside (4*d) d (onGrid d p) = true ↔
       inside (4*p.den) p.den p.num = true := by
-  obtain ⟨k,hk,eq⟩ := common_factor hp
+  obtain ⟨k,hk,eq⟩ := hd.2 p hp
   rw [onGrid,eq,Int.mul_ediv_cancel_left k (Int.ne_of_gt p.positive),Int.mul_comm p.den k,
     ← Int.mul_assoc 4 k,Int.mul_comm 4 k,Int.mul_assoc]
   have mono (a b : Int) : k*a ≤ k*b ↔ a ≤ b :=
@@ -3740,21 +3796,41 @@ theorem pairwise_local_iff {α : Type} {R S : α → α → Prop} {xs : List α}
     have rel := fun b (hb : b ∈ xs) => eq a (by simp) b (by simp [hb])
     exact and_congr (forall_congr' (fun b => forall_congr' (fun hb => rel b hb))) Iff.rfl
 
-def checkFraction (ps : List FractionCenter) : Bool :=
-  check (4*commonScale ps) (commonScale ps) (ps.map (onGrid (commonScale ps)))
+def checkAt (ps : List FractionCenter) (d : Int) : Bool :=
+  check (4*d) d (ps.map (onGrid d))
 
-theorem fraction_check_iff (ps : List FractionCenter) :
-    checkFraction ps = true ↔ fractionValid ps := by
-  rw [checkFraction,check_iff,valid,List.pairwise_map,
-    pairwise_local_iff (S := fractionSep) (fun _ hp _ hq => grid_pair hp hq)]
+theorem checkAt_iff (ps : List FractionCenter) {d : Int} (hd : CoversGrid ps d) :
+    checkAt ps d = true ↔ fractionValid ps := by
+  rw [checkAt,check_iff,valid,List.pairwise_map,
+    pairwise_local_iff (S := fractionSep) (fun _ hp _ hq => grid_pair hd hp hq)]
   constructor
   · intro h
-    exact ⟨fun p hp => (grid_inside hp).mp (h.2.1 _ (List.mem_map_of_mem hp)),h.2.2⟩
+    exact ⟨fun p hp => (grid_inside hd hp).mp (h.2.1 _ (List.mem_map_of_mem hp)),h.2.2⟩
   · intro h
-    refine ⟨common_positive ps,?_,h.2⟩
+    refine ⟨hd.1,?_,h.2⟩
     intro x hx
     obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hx
-    exact (grid_inside hp).mpr (h.1 p hp)
+    exact (grid_inside hd hp).mpr (h.1 p hp)
+
+def checkFraction (ps : List FractionCenter) := checkAt ps (commonScale ps)
+
+theorem fraction_check_iff (ps : List FractionCenter) :
+    checkFraction ps = true ↔ fractionValid ps := checkAt_iff ps (product_covers ps)
+
+def compactCheck (ps : List FractionCenter) := checkAt ps (leastGrid ps : Int)
+
+theorem compact_eq (ps : List FractionCenter) : compactCheck ps = checkFraction ps := by
+  have eq : compactCheck ps = true ↔ checkFraction ps = true :=
+    (checkAt_iff ps (least_covers ps)).trans (fraction_check_iff ps).symm
+  cases h : compactCheck ps <;> cases g : checkFraction ps <;> simp_all
+
+def sharedFactors : List FractionCenter :=
+  [⟨(6,6),6,by decide⟩,⟨(30,10),10,by decide⟩,
+   ⟨(15,45),15,by decide⟩,⟨(90,90),30,by decide⟩]
+
+theorem shared_grid_example :
+    leastGrid sharedFactors = 30 ∧ commonScale sharedFactors = 27000 ∧
+    compactCheck sharedFactors = true := by decide
 
 theorem fraction_upper {ps : List FractionCenter} (ok : fractionValid ps) :
     ps.length ≤ 4 := by
@@ -3781,7 +3857,7 @@ theorem fraction_rigidity {ps : List FractionCenter} (ok : fractionValid ps)
   · intro p hp
     obtain ⟨c,_,hc⟩ := List.mem_map.mp (perm.mem_iff.mp (List.mem_map_of_mem hp))
     rw [Function.comp_apply,← hc,quotient_dilate hd]
-    have exactGrid : dilate p.den (onGrid d p) = dilate d p.num := grid_exact hp
+    have exactGrid : dilate p.den (onGrid d p) = dilate d p.num := grid_exact (product_covers ps) hp
     rw [← hc,dilate_comp,Int.mul_comm p.den d,← dilate_comp] at exactGrid
     replace exactGrid := congrArg (quotientPoint d) exactGrid
     rw [quotient_dilate hd,quotient_dilate hd] at exactGrid

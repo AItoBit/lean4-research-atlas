@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact checker and four-corner rigidity for rational centers | Can the grid use the least common multiple instead of the product? |
+| Geometry | Exact disk packing on the least common denominator grid | How far can reducing each point shrink the grid? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -655,9 +655,15 @@ Measure lengths in disk radii. A center with numerator pair (a,b) and positive d
 
 The bound `fraction_upper` is attained by `mixed_optimal` with denominators 2, 3, 5 and 7. At capacity, `fraction_rigidity` recovers the four corners up to permutation and proves that multiplying each recovered point by its original denominator returns its numerator. This rules out rounding artifacts. The rejection test uses (1,1) and (8/3,1), whose separation is only 5/3.
 
+### Choosing the grid
+
+The theorem `checkAt_iff` applies to every positive common multiple of the recorded denominators. Theorems `least_covers` and `least_minimal` show that their least common multiple is admissible and minimal among such scales. The Boolean comparison `compact_eq` covers both acceptance and rejection.
+
+For four corners encoded with denominators 6, 10, 15 and 30, the product is 27,000 and the LCM is 30. The factor of 900 measures a reduction in coordinate scale, not a measured runtime speedup. Here every numerator pair is divisible by its denominator, so reducing the input first would even permit a grid of scale 1.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,634 nonblank lines and 1,102 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,697 nonblank lines and 1,110 theorem declarations including private lemmas.
 
 ```sh
 lake build
