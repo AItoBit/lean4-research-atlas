@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Complete enumeration of attainable grouping costs | How can repeated frequencies reduce the search? |
+| Geometry | Distinct-frequency search returns each cost once | How many orders give each cost? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -883,9 +883,15 @@ Three copies of A and one of B give only two discovery orders. Opening A first c
 
 The procedure `groupingCosts` enumerates orders of occupied rows. Its output may repeat a number. Membership answers the existence question. In one direction, replay turns each listed order into an input permutation. In the other, `realize_sizes` matches the row sizes induced by an arbitrary permutation with a rearrangement of the original rows. This search considers g! orders for g occupied centers and is intended for small g.
 
+### Searching by frequency instead of row identity
+
+For remaining row sizes [2, 2, 5], the next size is either 2 or 5. Choosing 2 removes a single copy and leaves [2, 5]. Each branch contributes the same initial mass of 9, so equal loads from the smaller searches can be combined before adding 9. Subtracting the three row openings gives the attainable costs 12, 15 and 18.
+
+Theorems `sparse_costs_exact` and `sparse_costs_nodup` certify membership and uniqueness. Theorem `uniform_sparse` gives a singleton result when all sizes agree. This method does not count the orders producing a cost. With distinct frequencies it can still visit factorially many leaves.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,677 nonblank lines and 1,518 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,788 nonblank lines and 1,526 theorem declarations including private lemmas.
 
 ```sh
 lake build

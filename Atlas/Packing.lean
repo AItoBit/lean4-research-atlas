@@ -8412,4 +8412,127 @@ theorem cost_gap :
     let xs := [a,a,a,b]
     3 ∈ groupingCosts xs ∧ 4 ∉ groupingCosts xs ∧ 5 ∈ groupingCosts xs := by decide
 
+def frequencyMass (ns : List Nat) := totalWeight ns id
+
+def frequencyLoad : List Nat → Nat
+  | [] => 0
+  | n::ns => frequencyMass (n::ns) + frequencyLoad ns
+
+theorem mass_rows (gs : CenterRows) : frequencyMass (rowSizes gs) = gs.flatten.length := by
+  induction gs with
+  | nil => rfl
+  | cons r gs ih =>
+    change r.length + frequencyMass (rowSizes gs) = _
+    rw [ih,List.flatten_cons,List.length_append]
+
+theorem load_rows (gs : CenterRows) : frequencyLoad (rowSizes gs) = rowLoad gs := by
+  induction gs with
+  | nil => rfl
+  | cons r gs ih =>
+    change frequencyMass (rowSizes (r::gs)) + frequencyLoad (rowSizes gs) = _
+    rw [mass_rows,ih,List.flatten_cons,List.length_append,rowLoad]
+
+def sparseLoads : Nat → List Nat → List Nat
+  | 0, _ => [0]
+  | k+1, ns =>
+    let tails := (uniqueLabels ns).flatMap fun n => sparseLoads k (ns.erase n)
+    (uniqueLabels tails).map (fun c => frequencyMass ns + c)
+
+theorem sparse_exact (k : Nat) (ns : List Nat) (len : ns.length = k) (v : Nat) :
+    v ∈ sparseLoads k ns ↔ ∃ ms, ms.Perm ns ∧ frequencyLoad ms = v := by
+  induction k generalizing ns v with
+  | zero =>
+    have e := List.length_eq_zero_iff.mp len
+    subst ns
+    constructor
+    · intro h
+      simp [sparseLoads] at h
+      exact ⟨[],List.Perm.refl _,h.symm⟩
+    · rintro ⟨ms,p,rfl⟩
+      have empty := List.length_eq_zero_iff.mp p.length_eq
+      simp [empty,sparseLoads,frequencyLoad]
+  | succ k ih =>
+    rw [sparseLoads,List.mem_map]
+    constructor
+    · rintro ⟨w,hw,rfl⟩
+      obtain ⟨n,hn,tail⟩ := List.mem_flatMap.mp ((unique_mem _ _).mp hw)
+      have mem := (unique_mem _ _).mp hn
+      have small : (ns.erase n).length = k := by rw [List.length_erase_of_mem mem,len]; omega
+      obtain ⟨ms,p,eq⟩ := (ih _ small w).mp tail
+      have perm := (p.cons n).trans (List.perm_cons_erase mem).symm
+      refine ⟨n::ms,perm,?_⟩
+      rw [frequencyLoad,eq,show frequencyMass (n::ms) = frequencyMass ns from weight_perm perm id]
+    · rintro ⟨ms,p,rfl⟩
+      cases ms with
+      | nil => have := p.length_eq; simp [len] at this
+      | cons n ms =>
+        have mem : n ∈ ns := p.mem_iff.mp (by simp)
+        have small : (ns.erase n).length = k := by rw [List.length_erase_of_mem mem,len]; omega
+        have tail := List.Perm.cons_inv (p.trans (List.perm_cons_erase mem))
+        refine ⟨frequencyLoad ms,(unique_mem _ _).mpr (List.mem_flatMap.mpr
+          ⟨n,(unique_mem _ _).mpr mem,(ih _ small _).mpr ⟨ms,tail,rfl⟩⟩),?_⟩
+        rw [frequencyLoad,show frequencyMass (n::ms) = frequencyMass ns from weight_perm p id]
+
+theorem sparse_nodup (k : Nat) (ns : List Nat) : (sparseLoads k ns).Nodup := by
+  cases k with
+  | zero => simp [sparseLoads]
+  | succ k =>
+    rw [sparseLoads]
+    have shift (xs : List Nat) (nd : xs.Nodup) :
+        (xs.map (fun x => frequencyMass ns + x)).Nodup := by
+      induction xs with
+      | nil => simp
+      | cons x xs ih =>
+        obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+        rw [List.map_cons,List.nodup_cons]
+        refine ⟨?_,ih tail⟩
+        intro h
+        obtain ⟨y,hy,eq⟩ := List.mem_map.mp h
+        exact fresh ((Nat.add_left_cancel eq) ▸ hy)
+    exact shift _ (unique_nodup _)
+
+def sparseCosts (xs : List PrizeDisk) :=
+  let ns := rowSizes (partitionCenters xs).1
+  uniqueLabels ((sparseLoads ns.length ns).map (fun c => c - ns.length))
+
+theorem sparse_costs_nodup (xs : List PrizeDisk) : (sparseCosts xs).Nodup :=
+  unique_nodup _
+
+theorem sparse_equivalent (xs : List PrizeDisk) (c : Nat) :
+    c ∈ sparseCosts xs ↔ c ∈ groupingCosts xs := by
+  unfold sparseCosts groupingCosts
+  rw [unique_mem,List.mem_map,List.mem_map]
+  generalize (partitionCenters xs).1 = gs
+  constructor
+  · rintro ⟨v,hv,rfl⟩
+    obtain ⟨ms,p,rfl⟩ := (sparse_exact _ _ rfl _).mp hv
+    obtain ⟨hs,q,eq⟩ := realize_sizes ms gs p
+    refine ⟨hs,(rowOrders_exact _ _ _ rfl).mpr q,?_⟩
+    rw [← eq,load_rows]
+    simp [rowSizes]
+  · rintro ⟨hs,hh,rfl⟩
+    have q := (rowOrders_exact _ _ _ rfl).mp hh
+    refine ⟨rowLoad hs,(sparse_exact _ _ rfl _).mpr
+      ⟨rowSizes hs,q.map List.length,load_rows hs⟩,?_⟩
+    simp [rowSizes]
+
+theorem sparse_costs_exact (xs : List PrizeDisk) (c : Nat) :
+    c ∈ sparseCosts xs ↔ ∃ ys, xs.Perm ys ∧ (partitionCenters ys).2 = c := by
+  rw [sparse_equivalent,groupingCosts_exact]
+
+theorem uniform_sparse (k n : Nat) :
+    sparseLoads k (List.replicate k n) = [frequencyLoad (List.replicate k n)] := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    have one : uniqueLabels (List.replicate (k+1) n) = [n] := by
+      clear ih
+      induction k with
+      | zero => simp [List.replicate_succ,uniqueLabels]
+      | succ k ih =>
+        rw [List.replicate_succ,uniqueLabels,ih]
+        simp
+    rw [sparseLoads,one,List.replicate_succ]
+    simp [List.erase_cons_head,ih,uniqueLabels,frequencyLoad]
+
 end Packing
