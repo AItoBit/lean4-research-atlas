@@ -9188,7 +9188,7 @@ theorem tail_bill (r : List PrizeDisk) (gs : CenterRows) (same : OneCenter r) (a
   | nil => rfl
   | cons a ts =>
     have ha : a ∈ gs.flatten := List.mem_flatten.mpr ⟨_,ht,by simp⟩
-    unfold rowBill
+    simp only [rowBill]
     rw [weight_append]
     have zero : totalWeight r (precedesCenter (r ++ gs.flatten) a) = 0 := by
       apply weight_zero
