@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Certified search visit counts and quadratic bound on repeated centers | Can duplicate centers be removed before the search? |
+| Geometry | Exact repair after compressing adjacent identical centers | Can arbitrary repeats be removed without changing tie order? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -699,9 +699,15 @@ The second component of `measuredRepair` counts recursive calls. Every leaf and 
 
 With n identical centers, starting from a prefix containing one copy costs at most 2n + 1 visits. Including another copy creates an invalid pair and that branch terminates immediately. From an empty prefix, summing the one-copy bounds gives at most n² + n + 1 visits, even with an arbitrary initial incumbent. For eight copies of (1,1) and four slots, Lean evaluates the count to 71 against the bound of 73. The slot check now traverses at most the remaining slot budget instead of measuring the full suffix. These are structural call bounds. Runtime also depends on the sizes of the integer coordinates.
 
+### Compressing runs before repair
+
+The function `packRuns` keeps one record from each consecutive run of equal numerator pairs and denominators. In the include branch a second copy cannot be retained. In the skip branch the same block of candidates is replayed. A replay cannot improve on its own best result and cannot replace an equally long incumbent. Thus `runs_exact` preserves the full ordered output of the search.
+
+For a nonempty constant list, `runs_three_calls` gives exactly three recursive search visits after the linear compression pass. To recover the deletion count for the original list, add the entries removed during compression to the optimal cost on the compressed list. This transformation is for repair only. It would erase conflicts if applied before validity checking.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,466 nonblank lines and 1,187 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,564 nonblank lines and 1,198 theorem declarations including private lemmas.
 
 ```sh
 lake build
