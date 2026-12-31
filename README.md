@@ -316,9 +316,30 @@ open Packing
   [a.1,b.1,a.2.size,b.2.size]
 ```
 
+### Eight orientations of one query
+
+Packing.squareKey compares translation-normalized queries under independent axis reflections and coordinate exchange. Theorems squareKey_x, squareKey_y, squareKey_swap and squareKey_shift prove invariance under the generators. Packing.symmetric_correct preserves the number of placements. Rotated placements still count separately. Only incoming queries share a key and the order within each list is preserved.
+
+The eight transformed side 9 queries each returned 281,571. Starting with an empty table per method, translation alone left 3,980 entries and symmetricRun left 499.
+
+```lean
+import Atlas.Packing
+open Packing
+def orientations : List (Point → Point) :=
+  [id,flipX,flipY,flipX ∘ flipY,Prod.swap,flipX ∘ Prod.swap,
+   flipY ∘ Prod.swap,flipX ∘ flipY ∘ Prod.swap]
+def trial (solve : Domains → DomainTable → Nat × DomainTable) (n : Nat) :=
+  let ds := initialDomains n
+  let r := orientations.foldl (fun (acc : List Nat × DomainTable) f =>
+    let (a,t) := solve (transformDomains f ds) acc.2
+    (a :: acc.1,t)) ([],∅)
+  (r.1,r.2.size)
+#eval [normalizedRun,symmetricRun].map fun solve => trial solve 4
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,600 nonblank lines and 664 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,706 nonblank lines and 687 theorem declarations including private lemmas.
 
 ```sh
 lake build

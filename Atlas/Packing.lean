@@ -1343,4 +1343,139 @@ theorem shifted_repeat (ds : Domains) (d : Point) (t : DomainTable) :
   unfold normalizedRun
   rw [normalize_shift,runDomains_repeat]
 
+def prefer (a b : Domains) := if compare a b = .gt then b else a
+
+theorem prefer_comm (a b : Domains) : prefer a b = prefer b a := by
+  have rev : compare b a = (compare a b).swap := Std.OrientedCmp.eq_swap
+  unfold prefer
+  rw [rev]
+  cases h : compare a b with
+  | lt => rfl
+  | gt => rfl
+  | eq =>
+    have e : a = b := Std.compare_eq_iff_eq.mp h
+    subst b
+    rfl
+
+theorem prefer_count {a b : Domains} {v : Nat}
+    (ha : domainCount a = v) (hb : domainCount b = v) :
+    domainCount (prefer a b) = v := by
+  unfold prefer
+  split <;> assumption
+
+def flipX (p : Point) : Point := (-p.1,p.2)
+def flipY (p : Point) : Point := (p.1,-p.2)
+
+theorem transform_comp (f g : Point → Point) (ds : Domains) :
+    transformDomains f (transformDomains g ds) = transformDomains (f ∘ g) ds := by
+  simp [transformDomains,List.map_map,Function.comp_def]
+
+theorem transform_id (ds : Domains) : transformDomains id ds = ds := by
+  simp [transformDomains]
+
+theorem transform_twice {f : Point → Point} (h : ∀ p, f (f p) = p) (ds : Domains) :
+    transformDomains f (transformDomains f ds) = ds := by
+  rw [transform_comp,show f ∘ f = id from funext h,transform_id]
+
+theorem flipX_twice (ds : Domains) :
+    transformDomains flipX (transformDomains flipX ds) = ds :=
+  transform_twice (by intro p; simp [flipX]) ds
+
+theorem flipY_twice (ds : Domains) :
+    transformDomains flipY (transformDomains flipY ds) = ds :=
+  transform_twice (by intro p; simp [flipY]) ds
+
+theorem flip_comm (ds : Domains) :
+    transformDomains flipY (transformDomains flipX ds) =
+      transformDomains flipX (transformDomains flipY ds) := by
+  rw [transform_comp,transform_comp]
+  rfl
+
+theorem move_shift (f : Point → Point)
+    (linear : ∀ d p, f (translate d p) = translate (f d) (f p)) (d : Point) (ds : Domains) :
+    transformDomains f (shiftDomains d ds) = shiftDomains (f d) (transformDomains f ds) := by
+  unfold shiftDomains
+  rw [transform_comp,transform_comp,show f ∘ translate d = translate (f d) ∘ f from funext (linear d)]
+
+theorem move_x (d : Point) (ds : Domains) :
+    transformDomains flipX (shiftDomains d ds) =
+      shiftDomains (flipX d) (transformDomains flipX ds) :=
+  move_shift _ (by intro a b; apply Prod.ext <;> simp [flipX,translate] <;> omega) d ds
+
+theorem move_y (d : Point) (ds : Domains) :
+    transformDomains flipY (shiftDomains d ds) =
+      shiftDomains (flipY d) (transformDomains flipY ds) :=
+  move_shift _ (by intro a b; apply Prod.ext <;> simp [flipY,translate] <;> omega) d ds
+
+def xKey (ds : Domains) :=
+  prefer (normalizeDomains ds) (normalizeDomains (transformDomains flipX ds))
+
+def signKey (ds : Domains) := prefer (xKey ds) (xKey (transformDomains flipY ds))
+
+def squareKey (ds : Domains) :=
+  prefer (signKey ds) (signKey (transformDomains Prod.swap ds))
+
+theorem xKey_flip (ds : Domains) : xKey (transformDomains flipX ds) = xKey ds := by
+  unfold xKey
+  rw [flipX_twice,prefer_comm]
+
+theorem signKey_x (ds : Domains) : signKey (transformDomains flipX ds) = signKey ds := by
+  unfold signKey
+  rw [flip_comm,xKey_flip,xKey_flip]
+
+theorem signKey_y (ds : Domains) : signKey (transformDomains flipY ds) = signKey ds := by
+  unfold signKey
+  rw [flipY_twice,prefer_comm]
+
+theorem squareKey_x (ds : Domains) :
+    squareKey (transformDomains flipX ds) = squareKey ds := by
+  unfold squareKey
+  rw [signKey_x,transform_comp,show Prod.swap ∘ flipX = flipY ∘ Prod.swap by rfl,
+    ← transform_comp,signKey_y]
+
+theorem squareKey_y (ds : Domains) :
+    squareKey (transformDomains flipY ds) = squareKey ds := by
+  unfold squareKey
+  rw [signKey_y,transform_comp,show Prod.swap ∘ flipY = flipX ∘ Prod.swap by rfl,
+    ← transform_comp,signKey_x]
+
+theorem squareKey_swap (ds : Domains) :
+    squareKey (transformDomains Prod.swap ds) = squareKey ds := by
+  unfold squareKey
+  rw [transform_twice (f:=Prod.swap) (fun _ => rfl),prefer_comm]
+
+theorem squareKey_shift (d : Point) (ds : Domains) :
+    squareKey (shiftDomains d ds) = squareKey ds := by
+  have move := move_shift Prod.swap (fun _ _ => rfl) d ds
+  unfold squareKey signKey xKey
+  simp only [move,move_x,move_y,normalize_shift]
+
+theorem xKey_count (ds : Domains) : domainCount (xKey ds) = domainCount ds := by
+  apply prefer_count
+  · exact shift_count _ _
+  · exact (shift_count _ _).trans (transform_count reflect_distance ds)
+
+theorem signKey_count (ds : Domains) : domainCount (signKey ds) = domainCount ds := by
+  apply prefer_count (xKey_count ds)
+  rw [xKey_count,show flipY = Prod.swap ∘ (flipX ∘ Prod.swap) by rfl,
+    ← transform_comp,← transform_comp]
+  exact (transform_count swap_distance _).trans
+    ((transform_count reflect_distance _).trans (transform_count swap_distance _))
+
+theorem squareKey_count (ds : Domains) : domainCount (squareKey ds) = domainCount ds :=
+  prefer_count (signKey_count ds) ((signKey_count _).trans (transform_count swap_distance _))
+
+def symmetricRun (ds : Domains) := runDomains (squareKey ds)
+
+theorem symmetric_correct (ds : Domains) {t : DomainTable} (ht : consistent t) :
+    (symmetricRun ds t).1 = domainCount ds ∧ consistent (symmetricRun ds t).2 := by
+  obtain ⟨eq,next⟩ := runDomains_correct (squareKey ds) ht
+  exact ⟨eq.trans (squareKey_count ds),next⟩
+
+theorem symmetric_repeat {ds es : Domains} (eq : squareKey es = squareKey ds)
+    (t : DomainTable) :
+    symmetricRun es (symmetricRun ds t).2 = symmetricRun ds t := by
+  unfold symmetricRun
+  rw [eq,runDomains_repeat]
+
 end Packing
