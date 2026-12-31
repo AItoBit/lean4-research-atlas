@@ -8196,7 +8196,7 @@ theorem split_length (n : Nat) (gs : CenterRows) :
   | nil => rfl
   | cons r gs ih =>
     unfold totalWeight at *
-    simp only [List.flatten_cons,List.length_append,List.foldr_cons]
+    simp only [List.flatten_cons,List.length_append,List.foldr_cons] at *
     omega
 
 theorem load_decomposition (gs : CenterRows) :
@@ -8239,7 +8239,7 @@ theorem reverse_load_sum (gs : CenterRows) :
   induction gs with
   | nil => rfl
   | cons a gs ih =>
-    rw [List.reverse_cons,load_snoc,rowLoad,List.length_cons,List.flatten_cons,
+    rw [List.reverse_cons,load_snoc,List.length_reverse,rowLoad,List.length_cons,List.flatten_cons,
       List.length_append,Nat.succ_mul (gs.length + 1),Nat.mul_add]
     omega
 
