@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Integrality for two frequency classes | How many centers are needed in the second class? |
+| Geometry | Least period and all valid additions for a second class | What if both classes may grow? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -975,9 +975,15 @@ Suppose r centers each have m records and s centers each have n records, with m 
 
 For m = 2 and n = 3, each cross-class pair contributes 12/5. With two centers of each kind there are four cross pairs and the denominator stays 5. With five centers of the first kind and one of the second, the five cross pairs contribute 12 in total. The result also covers an empty class, when no fractional cross terms occur.
 
+### How many centers must be added?
+
+Fix positive frequencies m and n and a first class of size r. Write q for the reduced denominator of 2mn/(m+n). The least positive size of the second class giving an integral mean is p = q/gcd(r,q). Theorem `all_class_periods` shows that a shift preserves the answer for every starting size exactly when it is a multiple of p.
+
+For a second class of size s, `addCenters` returns the smallest nonnegative addition t that gives an integral mean. It is zero at a multiple of p and otherwise equals p − (s mod p). Theorem `all_additions` gives the entire list of solutions t + kp for natural k. Each extra center brings n records. For m = 2, n = 3, r = 2 and s = 7, the valid additions are 3, 8, 13 and so on. The smallest adds nine records.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 16,243 nonblank lines and 1,665 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 16,333 nonblank lines and 1,676 theorem declarations including private lemmas.
 
 ```sh
 lake build
