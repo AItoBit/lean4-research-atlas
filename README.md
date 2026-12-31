@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact mean with a common denominator from frequency sums | Can each term be reduced before combining denominators? |
+| Geometry | Exact mean after reducing each pair contribution | Can different pairs cancel after addition? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -945,9 +945,15 @@ For a list of positive frequencies ns, compute D = `profileDen ns` and P = `mean
 
 For three centers with 1,000 records each, the calculation returns 11,994,000 / 2,000 = 5,997. The fraction need not be reduced. Theorem `shuffle_mean_fraction` certifies that D is positive and that multiplying P by the number of shuffles gives D times the total cost over all labeled shuffles. Factorials occur in the specification and proof only. The denominator can still grow with the number of distinct pair sums.
 
+### Reducing each pair first
+
+The two directions for frequencies m and n contribute a combined fraction 2mn/(m+n). Divide the denominator by gcd(m+n, 2mn) before combining it with the other denominators. Theorem `reducedDen_dvd` proves that this common denominator divides the earlier one. Theorem `reduced_fraction` certifies the exact mean as `reducedNumerator ns` divided by `reducedDen ns` for positive frequencies.
+
+Three groups of 1,000 records now give 5,997/1. Reducing individual terms need not produce a final fraction in lowest terms. With frequencies 1, 1, 3 the two contributions of 3/2 sum to 3, so the common denominator is 2 even though the full mean is 6.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,769 nonblank lines and 1,610 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,866 nonblank lines and 1,619 theorem declarations including private lemmas.
 
 ```sh
 lake build
