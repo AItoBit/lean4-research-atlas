@@ -9510,4 +9510,129 @@ theorem frequencyTotal_exact (xs : List PrizeDisk) :
   have e : centerRace a b = centerRace a c := by funext x; simp [centerRace,h]
   rw [pairMass,pairMass,e]
 
+def rowDen (m : Nat) : List Nat → Nat
+  | [] => 1
+  | n::ns => Nat.lcm (m+n) (rowDen m ns)
+
+def profileDen : List Nat → Nat
+  | [] => 1
+  | m::ns => Nat.lcm (rowDen m ns) (profileDen ns)
+
+theorem rowDen_spec (m d : Nat) (ns : List Nat) :
+    rowDen m ns ∣ d ↔ ∀ n ∈ ns, m+n ∣ d := by
+  induction ns with
+  | nil => simp [rowDen]
+  | cons n ns ih =>
+    rw [rowDen,List.forall_mem_cons,← ih]
+    exact ⟨fun h => ⟨Nat.dvd_trans (Nat.dvd_lcm_left _ _) h,
+      Nat.dvd_trans (Nat.dvd_lcm_right _ _) h⟩,fun h => Nat.lcm_dvd h.1 h.2⟩
+
+theorem factorial_multiple (n m : Nat) (pos : 0 < m) (le : m ≤ n) :
+    m ∣ orderFactorial n := by
+  induction n with
+  | zero => omega
+  | succ n ih =>
+    rw [orderFactorial]
+    by_cases h : m = n+1
+    · subst m
+      exact Nat.dvd_mul_right _ _
+    · exact Nat.dvd_trans (ih (by omega)) (Nat.dvd_mul_left _ _)
+
+theorem factorial_positive (n : Nat) : 0 < orderFactorial n := by
+  induction n with
+  | zero => exact Nat.zero_lt_one
+  | succ n ih => exact Nat.mul_pos (Nat.succ_pos _) ih
+
+theorem member_mass (n : Nat) (ns : List Nat) (h : n ∈ ns) : n ≤ frequencyMass ns := by
+  induction ns with
+  | nil => simp at h
+  | cons m ns ih =>
+    change n ≤ m + frequencyMass ns
+    rcases List.mem_cons.mp h with rfl | mem
+    · omega
+    · exact Nat.le_trans (ih mem) (Nat.le_add_left _ _)
+
+theorem profileDen_divides (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n)
+    (N : Nat) (bound : frequencyMass ns ≤ N) : profileDen ns ∣ orderFactorial N := by
+  induction ns with
+  | nil => exact Nat.one_dvd _
+  | cons m ns ih =>
+    change m + frequencyMass ns ≤ N at bound
+    rw [profileDen]
+    apply Nat.lcm_dvd
+    · apply (rowDen_spec _ _ _).mpr
+      intro n hn
+      have h := member_mass n ns hn
+      have p := pos m (by simp)
+      exact factorial_multiple _ _ (by omega) (by omega)
+    · exact ih (fun n hn => pos n (List.mem_cons_of_mem _ hn)) (by omega)
+
+theorem profileDen_positive (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) :
+    0 < profileDen ns := by
+  have d := profileDen_divides ns pos _ (Nat.le_refl _)
+  exact Nat.pos_of_dvd_of_pos d (factorial_positive _)
+
+theorem scaled_share (k f m d : Nat) (h : d ∣ f) :
+    k*f*m / d = k * (f*m / d) := by
+  by_cases z : d = 0
+  · simp [z]
+  obtain ⟨v,hv⟩ := h
+  subst f
+  have p : 0 < d := by omega
+  rw [Nat.mul_assoc k,Nat.mul_assoc d,Nat.mul_left_comm k d,
+    Nat.mul_div_cancel_left _ p,Nat.mul_div_cancel_left _ p]
+
+theorem scaled_joint (k f m n : Nat) (h : m+n ∣ f) :
+    jointCharge (k*f) m n = k * jointCharge f m n := by
+  have rev : n+m ∣ f := by rwa [Nat.add_comm n m]
+  unfold jointCharge
+  rw [scaled_share _ _ _ _ h,scaled_share _ _ _ _ rev,Nat.mul_add,
+    Nat.mul_left_comm n k,Nat.mul_left_comm m k]
+
+theorem scaled_profile (ns : List Nat) (k f : Nat) (h : profileDen ns ∣ f) :
+    profileMass (k*f) ns = k * profileMass f ns := by
+  induction ns with
+  | nil => simp [profileMass]
+  | cons m ns ih =>
+    rw [profileDen] at h
+    have row := (rowDen_spec m f ns).mp (Nat.dvd_trans (Nat.dvd_lcm_left _ _) h)
+    have tail := ih (Nat.dvd_trans (Nat.dvd_lcm_right _ _) h)
+    have e : totalWeight ns (jointCharge (k*f) m) = k * totalWeight ns (jointCharge f m) := by
+      rw [← scale_total]
+      exact weight_congr ns (fun n hn => scaled_joint k f m n (row n hn))
+    rw [profileMass,profileMass,tail,e,Nat.mul_add k,Nat.mul_add k,Nat.mul_assoc k f]
+
+def meanNumerator (ns : List Nat) :=
+  profileMass (profileDen ns) ns - profileDen ns * ns.length
+
+theorem mean_fraction (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) :
+    meanNumerator ns * orderFactorial (frequencyMass ns) =
+      frequencyTotal ns * profileDen ns := by
+  obtain ⟨k,hk⟩ := profileDen_divides ns pos _ (Nat.le_refl _)
+  have e : frequencyTotal ns = k * meanNumerator ns := by
+    unfold frequencyTotal meanNumerator
+    rw [hk,Nat.mul_comm (profileDen ns) k,scaled_profile ns k _ (Nat.dvd_refl _),
+      Nat.mul_sub,Nat.mul_assoc k (profileDen ns)]
+  rw [e,hk,Nat.mul_comm (profileDen ns) k,← Nat.mul_assoc,Nat.mul_comm (meanNumerator ns) k]
+
+theorem shuffle_mean_fraction (xs : List PrizeDisk) :
+    let ns := (anchors xs).map (centerFreq xs)
+    0 < profileDen ns ∧ meanNumerator ns * orderFactorial xs.length =
+      totalWeight (ticketOrders xs) scanTickets * profileDen ns := by
+  have pos : ∀ n ∈ (anchors xs).map (centerFreq xs), 0 < n := by
+    intro n hn
+    obtain ⟨a,ha,rfl⟩ := List.mem_map.mp hn
+    exact anchor_positive xs a ha
+  have len : frequencyMass ((anchors xs).map (centerFreq xs)) = xs.length := by
+    have e := anchor_sum xs (fun _ => 1) (by intros; rfl)
+    rw [weight_one] at e
+    simpa [frequencyMass,weight_map] using e.symm
+  refine ⟨profileDen_positive _ pos,?_⟩
+  have e := mean_fraction _ pos
+  rwa [len,frequencyTotal_exact] at e
+
+theorem equal_thousands :
+    profileDen [1000,1000,1000] = 2000 ∧
+    meanNumerator [1000,1000,1000] = 11994000 := by decide
+
 end Packing
