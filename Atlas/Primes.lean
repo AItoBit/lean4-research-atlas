@@ -540,4 +540,170 @@ theorem no_rational_square_root {p : Nat} (hp : prime p = true)
   have one : multiplicity p p = 1 := by simp [multiplicity,singleton_prime hp]
   omega
 
+section Exponents
+
+variable {a b c p : Nat}
+
+theorem gcd_exponent (hp : prime p = true) (ha : 0 < a) (hb : 0 < b) :
+    multiplicity p (Nat.gcd a b) = min (multiplicity p a) (multiplicity p b) := by
+  apply Nat.le_antisymm
+  · have x := multiplicity_dvd p ha (Nat.gcd_dvd_left a b)
+    have y := multiplicity_dvd p hb (Nat.gcd_dvd_right a b)
+    omega
+  · apply (power_dvd_iff hp (Nat.gcd_pos_of_pos_left b ha) _).mp
+    exact Nat.dvd_gcd ((power_dvd_iff hp ha _).mpr (Nat.min_le_left _ _))
+      ((power_dvd_iff hp hb _).mpr (Nat.min_le_right _ _))
+
+theorem lcm_positive (ha : 0 < a) (hb : 0 < b) : 0 < Nat.lcm a b := by
+  have pos := Nat.mul_pos ha hb
+  rw [← Nat.gcd_mul_lcm] at pos
+  exact Nat.pos_of_mul_pos_left pos
+
+theorem lcm_exponent (hp : prime p = true) (ha : 0 < a) (hb : 0 < b) :
+    multiplicity p (Nat.lcm a b) = max (multiplicity p a) (multiplicity p b) := by
+  have eq := congrArg (multiplicity p) (Nat.gcd_mul_lcm a b)
+  rw [multiplicity_mul p (Nat.gcd_pos_of_pos_left b ha) (lcm_positive ha hb),
+      gcd_exponent hp ha hb,multiplicity_mul p ha hb] at eq
+  omega
+
+theorem dvd_by_exponents (ha : 0 < a) (hb : 0 < b) :
+    a ∣ b ↔ ∀ q, prime q = true → multiplicity q a ≤ multiplicity q b := by
+  constructor
+  · exact fun dv q _ => multiplicity_dvd q hb dv
+  · intro le
+    have eq : Nat.gcd a b = a := by
+      apply multiplicity_ext (Nat.gcd_pos_of_pos_left b ha) ha
+      intro q hq
+      rw [gcd_exponent hq ha hb,Nat.min_eq_left (le q hq)]
+    exact eq ▸ Nat.gcd_dvd_right a b
+
+theorem one_exponent (p : Nat) : multiplicity p 1 = 0 := by
+  have eq : factors 1 = [] := by rw [factors]; simp
+  simp [multiplicity,eq]
+
+theorem prime_dvd_iff (hp : prime p = true) (ha : 0 < a) :
+    p ∣ a ↔ 0 < multiplicity p a := by
+  simpa using power_dvd_iff hp ha 1
+
+theorem coprime_iff (ha : 0 < a) (hb : 0 < b) :
+    Nat.gcd a b = 1 ↔ ∀ q, prime q = true → q ∣ a → ¬ q ∣ b := by
+  constructor
+  · intro eq q hq da db
+    have dv := Nat.dvd_gcd da db
+    rw [eq] at dv
+    exact prime_not_one hq dv
+  · intro disjoint
+    apply multiplicity_ext (Nat.gcd_pos_of_pos_left b ha) (by decide)
+    intro q hq
+    rw [gcd_exponent hq ha hb,one_exponent]
+    have h := disjoint q hq
+    rw [prime_dvd_iff hq ha,prime_dvd_iff hq hb] at h
+    omega
+
+theorem coprime_cancel (ha : 0 < a) (hb : 0 < b) (hc : 0 < c)
+    (cop : Nat.gcd a b = 1) (dv : a ∣ b*c) : a ∣ c := by
+  apply (dvd_by_exponents ha hc).mpr
+  intro q hq
+  have le := multiplicity_dvd q (Nat.mul_pos hb hc) dv
+  rw [multiplicity_mul q hb hc] at le
+  have eq := gcd_exponent hq ha hb
+  rw [cop,one_exponent] at eq
+  omega
+
+theorem gcd_over_lcm (ha : 0 < a) (hb : 0 < b) (hc : 0 < c) :
+    Nat.gcd a (Nat.lcm b c) = Nat.lcm (Nat.gcd a b) (Nat.gcd a c) := by
+  have ab := Nat.gcd_pos_of_pos_left b ha
+  have ac := Nat.gcd_pos_of_pos_left c ha
+  apply multiplicity_ext (Nat.gcd_pos_of_pos_left _ ha) (lcm_positive ab ac)
+  intro q hq
+  rw [gcd_exponent hq ha (lcm_positive hb hc),lcm_exponent hq hb hc,
+      lcm_exponent hq ab ac,gcd_exponent hq ha hb,gcd_exponent hq ha hc]
+  omega
+
+theorem lcm_over_gcd (ha : 0 < a) (hb : 0 < b) (hc : 0 < c) :
+    Nat.lcm a (Nat.gcd b c) = Nat.gcd (Nat.lcm a b) (Nat.lcm a c) := by
+  have bc := Nat.gcd_pos_of_pos_left c hb
+  have ab := lcm_positive ha hb
+  have ac := lcm_positive ha hc
+  apply multiplicity_ext (lcm_positive ha bc) (Nat.gcd_pos_of_pos_left _ ab)
+  intro q hq
+  rw [lcm_exponent hq ha bc,gcd_exponent hq hb hc,
+      gcd_exponent hq ab ac,lcm_exponent hq ha hb,lcm_exponent hq ha hc]
+  omega
+
+theorem zero_exponent (p : Nat) : multiplicity p 0 = 0 := by
+  have eq : factors 0 = [] := by rw [factors]; simp
+  simp [multiplicity,eq]
+
+theorem zero_boundary (hp : prime p = true) :
+    multiplicity p (Nat.gcd 0 p) ≠ min (multiplicity p 0) (multiplicity p p) ∧
+    multiplicity p (Nat.lcm 0 p) ≠ max (multiplicity p 0) (multiplicity p p) := by
+  have ep : multiplicity p p = 1 := by simp [multiplicity,singleton_prime hp]
+  rw [Nat.gcd_zero_left,Nat.lcm_zero_left,zero_exponent,ep]
+  decide
+
+theorem gcd_pow (ha : 0 < a) (hb : 0 < b) (k : Nat) :
+    Nat.gcd (a^k) (b^k) = (Nat.gcd a b)^k := by
+  have g := Nat.gcd_pos_of_pos_left b ha
+  apply multiplicity_ext (Nat.gcd_pos_of_pos_left _ (Nat.pow_pos ha)) (Nat.pow_pos g)
+  intro q hq
+  rw [gcd_exponent hq (Nat.pow_pos ha) (Nat.pow_pos hb),multiplicity_pow q ha,
+      multiplicity_pow q hb,multiplicity_pow q g,gcd_exponent hq ha hb,Nat.mul_min_mul_left]
+
+theorem pow_dvd_reflect {k : Nat} (hk : 0 < k) : a^k ∣ b^k ↔ a ∣ b := by
+  constructor
+  · intro dv
+    by_cases zero : b = 0
+    · simp [zero]
+    have hb : 0 < b := by omega
+    have pos := Nat.pos_of_dvd_of_pos dv (Nat.pow_pos hb)
+    have ha : 0 < a := by
+      by_cases h : a = 0
+      · rw [h,Nat.zero_pow (by omega)] at pos
+        omega
+      · omega
+    apply (dvd_by_exponents ha hb).mpr
+    intro q _
+    have le := multiplicity_dvd q (Nat.pow_pos hb) dv
+    rw [multiplicity_pow q ha,multiplicity_pow q hb] at le
+    exact Nat.le_of_mul_le_mul_left le hk
+  · rintro ⟨d,rfl⟩
+    exact ⟨d^k,(Nat.mul_pow a d k)⟩
+
+theorem integral_root {n k : Nat} (hk : 0 < k) (hb : 0 < b)
+    (eq : a^k = n*b^k) : ∃ t, a = b*t ∧ n = t^k := by
+  have dv : b^k ∣ a^k := by rw [eq]; exact Nat.dvd_mul_left _ _
+  obtain ⟨t,rfl⟩ := (pow_dvd_reflect hk).mp dv
+  rw [Nat.mul_pow,Nat.mul_comm n] at eq
+  exact ⟨t,rfl,Nat.eq_of_mul_eq_mul_left (Nat.pow_pos hb) eq.symm⟩
+
+theorem reduced_unique {d : Nat} (ha : 0 < a) (hb : 0 < b)
+    (hc : 0 < c) (hd : 0 < d) (ab : Nat.gcd a b = 1) (cd : Nat.gcd c d = 1)
+    (eq : a*d = c*b) : a = c ∧ b = d := by
+  have ac : a ∣ c := by
+    apply coprime_cancel ha hb hc ab
+    rw [Nat.mul_comm b,← eq]
+    exact Nat.dvd_mul_right _ _
+  have ca : c ∣ a := by
+    apply coprime_cancel hc hd ha cd
+    rw [Nat.mul_comm d,eq]
+    exact Nat.dvd_mul_right _ _
+  have same := Nat.dvd_antisymm ac ca
+  subst c
+  exact ⟨rfl,Nat.eq_of_mul_eq_mul_left ha eq.symm⟩
+
+theorem reduce_fraction (ha : 0 < a) (hb : 0 < b) :
+    ∃ x y, 0 < x ∧ 0 < y ∧ Nat.gcd x y = 1 ∧ a*y = x*b := by
+  let g := Nat.gcd a b
+  have hg : 0 < g := Nat.gcd_pos_of_pos_left b ha
+  have da : g ∣ a := Nat.gcd_dvd_left a b
+  have db : g ∣ b := Nat.gcd_dvd_right a b
+  refine ⟨a/g,b/g,Nat.div_pos (Nat.le_of_dvd ha da) hg,
+    Nat.div_pos (Nat.le_of_dvd hb db) hg,
+    Nat.gcd_div_gcd_div_gcd_of_pos_left ha,?_⟩
+  calc
+    a * (b/g) = (a/g*g) * (b/g) := by rw [Nat.div_mul_cancel da]
+    _ = a/g * b := by rw [Nat.mul_assoc,Nat.mul_comm g,Nat.div_mul_cancel db]
+
+end Exponents
 end Primes

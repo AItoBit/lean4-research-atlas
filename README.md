@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Unique factorization, multiplicities and irrationality of prime square roots | How do prime exponents determine the gcd? |
+| Primes | Prime exponents determine divisibility, gcd, lcm and integrality of rational roots | Which exponent patterns characterize perfect powers? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -53,9 +53,15 @@ Euclid's lemma follows from gcd(p,a) being either p or 1. In the second case, if
 
 For positive n, power_dvd_iff identifies the multiplicity of p as the largest k with p^k dividing n. In the equation a² = p b² with b positive, the left multiplicity is even and the right one odd. The theorem no_rational_square_root rules this out directly over natural numbers.
 
+### Divisibility and rational roots
+
+For positive inputs the exponent of each prime in the gcd is the smaller of the two exponents. The lcm takes the larger. The theorem zero_boundary shows why this representation fails at zero. The empty factor list assigned to zero gives it the same counts as one.
+
+For every positive k, pow_dvd_reflect proves that a^k divides b^k exactly when a divides b, including zero cases. If a^k = n b^k with b positive, integral_root gives a natural t with a = bt and n = t^k. For positive fractions, reduce_fraction constructs a coprime representative and reduced_unique proves uniqueness.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 1,755 nonblank lines and 188 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 1,902 nonblank lines and 205 theorem declarations including private lemmas.
 
 ```sh
 lake build
