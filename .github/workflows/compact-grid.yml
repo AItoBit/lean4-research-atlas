@@ -21,3 +21,18 @@ jobs:
           echo 'import Atlas' > Check.lean
           awk '/^theorem /{print "#print axioms Packing."$2}' Atlas/Packing.lean >> Check.lean
           lake env lean Check.lean
+
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-reportlab fonts-dejavu-core poppler-utils
+          /usr/bin/python3 guide.py
+          pdfinfo Atlas.pdf
+          pdftotext -layout Atlas.pdf - | grep 'theorem smallest_exact_grid'
+          base64 -w 2048 Atlas.pdf | sed 's/^/ATLAS_PDF /'

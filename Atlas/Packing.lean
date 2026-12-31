@@ -3997,7 +3997,8 @@ theorem exact_factor {p : FractionCenter} {x : Point} {d : Int} (hd : 0 < d)
   obtain ⟨k,hk⟩ := dvd
   have aux : d * contentFactor p = p.den * (k : Int) := by
     unfold contentFactor Int.gcd
-    simp only [Int.natAbs_natCast]
+    have castAbs (n : Nat) : (n : Int).natAbs = n := rfl
+    simp only [castAbs]
     have e := congrArg (fun n : Nat => (n : Int)) hk
     have pos := p.positive
     simp only [Int.natCast_mul] at e
