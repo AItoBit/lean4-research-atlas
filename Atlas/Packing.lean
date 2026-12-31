@@ -5741,4 +5741,114 @@ theorem table_tie_example :
     rewardTable xs = [(4,4),(3,3),(2,2),(1,10),(0,0)] ∧
     tableThreshold (rewardTable xs) = 3 := by decide
 
+def foldShort {α β : Type} (step : List α → β → β) :
+    Nat → List α → List α → β → β
+  | 0, _, pre, acc => step pre acc
+  | _+1, [], pre, acc => step pre acc
+  | k+1, x::xs, pre, acc =>
+    let included := foldShort step k xs (pre ++ [x]) acc
+    foldShort step (k+1) xs pre included
+
+theorem fold_short_exact {α β : Type} (step : List α → β → β)
+    (k : Nat) (xs pre : List α) (acc : β) :
+    foldShort step k xs pre acc =
+      (shortLists k xs).foldr (fun ys z => step (pre ++ ys) z) acc := by
+  induction xs generalizing k pre acc with
+  | nil => cases k <;> simp [foldShort,shortLists]
+  | cons x xs ih =>
+    cases k with
+    | zero => simp [foldShort,shortLists]
+    | succ k =>
+      rw [foldShort,shortLists,List.foldr_append,List.foldr_map]
+      simp only [ih,List.append_assoc,List.singleton_append]
+
+abbrev RewardState := Nat × RewardTable
+
+def recordPrize (ys : List PrizeDisk) (s : RewardState) : RewardState :=
+  (max ys.length s.1, s.2.map fun row =>
+    (row.1,if ys.length = row.1 then max (prize ys) row.2 else row.2))
+
+def inspectPrize (ys : List PrizeDisk) (s : RewardState) : RewardState :=
+  if (diagnose (ys.map Prod.fst)).isNone then recordPrize ys s else s
+
+def initialRewards : RewardState := (0,(List.range 5).map fun k => (k,0))
+
+def summarizeRows (rows : List (List PrizeDisk)) : RewardState :=
+  ((longestChoice rows).length,(List.range 5).map fun k => (k,levelReward rows k))
+
+theorem longest_cons_length {α : Type} (x : List α) (rows : List (List α)) :
+    (longestChoice (x::rows)).length = max x.length (longestChoice rows).length := by
+  simp only [longestChoice]
+  split <;> omega
+
+theorem richest_cons_prize (x : List PrizeDisk) (rows : List (List PrizeDisk)) :
+    prize (richest (x::rows)) = max (prize x) (prize (richest rows)) := by
+  simp only [richest]
+  split <;> omega
+
+theorem level_insert (ys : List PrizeDisk) (rows : List (List PrizeDisk)) (k : Nat) :
+    levelReward (ys::rows) k =
+      if ys.length = k then max (prize ys) (levelReward rows k) else levelReward rows k := by
+  by_cases eq : ys.length = k <;> simp [levelReward,List.filter,eq,richest_cons_prize]
+
+theorem record_summary (ys : List PrizeDisk) (rows : List (List PrizeDisk)) :
+    recordPrize ys (summarizeRows rows) = summarizeRows (ys::rows) := by
+  simp only [recordPrize,summarizeRows,longest_cons_length,List.map_map,Function.comp_def,
+    level_insert]
+
+theorem inspect_summary (rows : List (List PrizeDisk)) :
+    rows.foldr inspectPrize initialRewards =
+      summarizeRows (rows.filter fun ys => (diagnose (ys.map Prod.fst)).isNone) := by
+  induction rows with
+  | nil => rfl
+  | cons ys rows ih =>
+    rw [List.foldr_cons,ih]
+    cases h : (diagnose (ys.map Prod.fst)).isNone <;>
+      simp [inspectPrize,List.filter,h,record_summary]
+
+def streamedState (xs : List PrizeDisk) :=
+  foldShort inspectPrize 4 xs [] initialRewards
+
+theorem streamed_summary (xs : List PrizeDisk) :
+    streamedState xs = summarizeRows (prizeChoices xs) := by
+  rw [streamedState,fold_short_exact]
+  simp only [List.nil_append]
+  exact inspect_summary _
+
+theorem streamed_slots (xs : List PrizeDisk) :
+    (streamedState xs).2.length = 5 ∧ (streamedState xs).1 = maxCount xs := by
+  rw [streamed_summary]
+  simp [summarizeRows,maxCount]
+
+def streamedTable (xs : List PrizeDisk) : RewardTable :=
+  let s := streamedState xs
+  (s.2.take (s.1+1)).reverse
+
+theorem take_initial_range {m n : Nat} (h : m ≤ n) :
+    (List.range n).take m = List.range m := by
+  apply List.ext_getElem
+  · simp [Nat.min_eq_left h]
+  · intro i hi hj
+    simp
+
+theorem streamed_table_exact (xs : List PrizeDisk) :
+    streamedTable xs = rewardTable xs := by
+  have cap := (table_size xs).2
+  rw [(table_size xs).1] at cap
+  unfold maxCount at cap
+  simp only [streamedTable,streamed_summary,summarizeRows,rewardTable,← List.map_take,
+    take_initial_range cap,List.map_reverse]
+
+theorem streamed_value (xs : List PrizeDisk) (d : Nat) :
+    tableValue (streamedTable xs) d = bonusValue xs d := by
+  rw [streamed_table_exact,table_value_exact]
+
+theorem streamed_threshold (xs : List PrizeDisk) :
+    tableThreshold (streamedTable xs) = bonusThreshold xs := by
+  rw [streamed_table_exact,table_threshold_exact]
+
+theorem zero_weight_rows :
+    streamedTable (uniformCorners 0) = [(4,0),(3,0),(2,0),(1,0),(0,0)] ∧
+    streamedTable [] = [(0,0)] := by decide
+
 end Packing

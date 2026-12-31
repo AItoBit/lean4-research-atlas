@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | At most five reward rows recover every bonus value and the exact threshold | Can the rows be constructed without storing all candidates? |
+| Geometry | One traversal builds the exact table with five score slots | Can invalid prefixes be pruned while preserving all five scores? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -747,9 +747,15 @@ For each feasible size k, keep the maximum reward R(k). The empty row is always 
 
 After constructing the table, `tableValue` takes the largest R(k) + kd and `tableThreshold` evaluates the strict crossover formula on the same rows. Both results are proved equal to their exhaustive counterparts. For the central disk worth ten and four unit corners, the rows in descending size are (4,4), (3,3), (2,2), (1,10), (0,0). Building the table still materializes feasible choices. Only subsequent score and threshold queries operate on at most five rows.
 
+### Computing the rows without a candidate list
+
+The generic traversal `foldShort` visits exactly the sublists of size at most the slot budget in the order required by a right fold. Its proof identifies the result with a fold over the materialized list for any update function and initial accumulator. With a budget of four, `inspectPrize` rejects infeasible selections and updates the best reward for each feasible size.
+
+The state stores five scores and the largest size reached. Trimming to that size and reversing the rows produces the original table, including ties and zero rewards. Four legal corners of weight zero yield five rows whereas the empty input yields one. This construction removes the candidate list but retains the recursive traversal stack. It does not reduce the number of candidates visited.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,328 nonblank lines and 1,284 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,417 nonblank lines and 1,297 theorem declarations including private lemmas.
 
 ```sh
 lake build
