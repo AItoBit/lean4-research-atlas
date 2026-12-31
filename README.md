@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact repair after identifying equal rational locations across denominators | How do positive record weights change the choice of representative? |
+| Geometry | Maximum retained weight and a heaviest-copy exchange theorem | Can we optimize after keeping just one heaviest copy per location? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -717,9 +717,15 @@ The theorem `reduced_key_iff` equates equality of reduced triples with cross mul
 
 The general search lemma `firstBy_fold` works with any key function on center records whose pointwise application preserves and reflects feasibility of every list. With reduction as the key, `firstLocations` keeps the first original representation. For the input (2/2,2/2), (3/1,3/1), (5/5,5/5), it returns the first two records with denominators 2 and 1. The equality in `locations_exact` compares the actual output lists, including their denominators. Apply this preprocessing to repair only, since removing a duplicate can turn an invalid packing into a valid one.
 
+### When disks have different rewards
+
+The input to `prizeRepair` pairs each rational center with a natural number reward. Zero is allowed. The empty selection is available, so zero-weight entries need not be retained. The capacity bound still limits the candidate search to four positions. Theorems `prize_feasible` and `prize_optimal` certify the selected sublist and compare its total reward with every feasible alternative.
+
+The optimal value is invariant under reordering the input. If a selected record had a more valuable equivalent copy, moving the replacement to the front would preserve feasibility and improve the total. The exchange theorem `prize_heaviest` rules this out. It does not force any particular location to be selected. A disk worth five at the center can displace all four corners worth one each. At a single location, retaining the first record without checking rewards can lose seven units when the two weights are 2 and 9.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,787 nonblank lines and 1,223 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,884 nonblank lines and 1,239 theorem declarations including private lemmas.
 
 ```sh
 lake build

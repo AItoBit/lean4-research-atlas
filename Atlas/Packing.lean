@@ -5113,4 +5113,123 @@ theorem different_denominators :
     let c : FractionCenter := ⟨(5,5),5,by decide⟩
     firstLocations [a,b,c] = [a,b] ∧ streamedRepair [a,b,c] = [a,b] := by decide
 
+abbrev PrizeDisk := FractionCenter × Nat
+
+def prizeValid (xs : List PrizeDisk) := fractionValid (xs.map Prod.fst)
+
+def prize (xs : List PrizeDisk) := totalWeight xs Prod.snd
+
+theorem prize_cons (a : PrizeDisk) (xs : List PrizeDisk) :
+    prize (a::xs) = a.2 + prize xs := rfl
+
+theorem prize_move {xs ys : List PrizeDisk} (perm : xs.Perm ys) :
+    prize xs = prize ys := weight_perm perm _
+
+theorem prize_reorder {xs ys : List PrizeDisk} (perm : xs.Perm ys) (ok : prizeValid xs) :
+    prizeValid ys := fraction_reorder ok (perm.map Prod.fst)
+
+def prizeChoices (ps : List PrizeDisk) :=
+  (shortLists 4 ps).filter fun xs => (diagnose (xs.map Prod.fst)).isNone
+
+theorem prize_choices (xs ps : List PrizeDisk) :
+    xs ∈ prizeChoices ps ↔ xs.Sublist ps ∧ prizeValid xs := by
+  have clear : (diagnose (xs.map Prod.fst)).isNone = true ↔ prizeValid xs := by
+    rw [prizeValid,← fraction_check_iff,← diagnose_iff]
+    cases diagnose (xs.map Prod.fst) <;> simp
+  rw [prizeChoices,List.mem_filter,short_spec,clear]
+  refine ⟨fun h => ⟨h.1.1,h.2⟩,fun h => ⟨⟨h.1,?_⟩,h.2⟩⟩
+  simpa using fraction_upper h.2
+
+def richest : List (List PrizeDisk) → List PrizeDisk
+  | [] => []
+  | x::xs =>
+    let y := richest xs
+    if prize y < prize x then x else y
+
+theorem richest_spec (rows : List (List PrizeDisk)) :
+    (richest rows = [] ∨ richest rows ∈ rows) ∧
+    ∀ x ∈ rows, prize x ≤ prize (richest rows) := by
+  induction rows with
+  | nil => simp [richest]
+  | cons a xs ih =>
+    simp only [richest,List.forall_mem_cons]
+    split
+    · rename_i gt
+      exact ⟨Or.inr (by simp),Nat.le_refl _,fun x hx =>
+        Nat.le_trans (ih.2 x hx) (Nat.le_of_lt gt)⟩
+    · rename_i le
+      exact ⟨ih.1.imp_right (List.mem_cons_of_mem _),Nat.le_of_not_gt le,ih.2⟩
+
+def prizeRepair (ps : List PrizeDisk) := richest (prizeChoices ps)
+
+theorem prize_feasible (ps : List PrizeDisk) :
+    (prizeRepair ps).Sublist ps ∧ prizeValid (prizeRepair ps) := by
+  unfold prizeRepair
+  rcases (richest_spec (prizeChoices ps)).1 with h | h
+  · rw [h]
+    exact ⟨List.nil_sublist _,by simp [prizeValid,fractionValid]⟩
+  · exact (prize_choices _ _).mp h
+
+theorem prize_optimal {xs ps : List PrizeDisk} (sub : xs.Sublist ps) (ok : prizeValid xs) :
+    prize xs ≤ prize (prizeRepair ps) :=
+  (richest_spec (prizeChoices ps)).2 xs ((prize_choices _ _).mpr ⟨sub,ok⟩)
+
+theorem prize_under_permutation {ps qs : List PrizeDisk} (perm : ps.Perm qs) :
+    prize (prizeRepair ps) ≤ prize (prizeRepair qs) := by
+  obtain ⟨sub,ok⟩ := prize_feasible ps
+  obtain ⟨ys,e,s⟩ := List.exists_perm_sublist sub perm
+  rw [← prize_move e]
+  exact prize_optimal s (prize_reorder e.symm ok)
+
+theorem prize_invariant {ps qs : List PrizeDisk} (perm : ps.Perm qs) :
+    prize (prizeRepair ps) = prize (prizeRepair qs) :=
+  Nat.le_antisymm (prize_under_permutation perm) (prize_under_permutation perm.symm)
+
+theorem prize_replace {a b : PrizeDisk} {xs : List PrizeDisk} (same : SameLocation a.1 b.1)
+    (ok : prizeValid (a::xs)) : prizeValid (b::xs) := by
+  unfold prizeValid at *
+  apply (reduce_valid _).mp
+  have mapped := (reduce_valid _).mpr ok
+  simpa only [List.map_cons,(reduced_key_iff _ _).mpr same] using mapped
+
+theorem prize_no_second {a b : PrizeDisk} {xs : List PrizeDisk} (same : SameLocation a.1 b.1)
+    (ok : prizeValid (a::xs)) : b ∉ xs := by
+  intro mem
+  have h := prize_replace same ok
+  have sub : [b,b].Sublist (b::xs) := .cons₂ b (List.singleton_sublist.mpr mem)
+  exact duplicate_invalid b.1 (fraction_sublist h (sub.map Prod.fst))
+
+theorem expose_member {α : Type} [DecidableEq α] {a : α} {xs : List α} (h : a ∈ xs) :
+    ∃ ys, xs.Perm (a::ys) ∧ ys.Sublist xs :=
+  ⟨_,List.perm_cons_erase h,List.erase_sublist⟩
+
+theorem expose_available {α : Type} [DecidableEq α] {a : α} {xs ys : List α}
+    (mem : a ∈ xs) (sub : ys.Sublist xs) (absent : a ∉ ys) :
+    ∃ zs, xs.Perm (a::zs) ∧ (a::ys).Sublist (a::zs) := by
+  have e := List.Sublist.erase a sub
+  rw [List.erase_of_not_mem absent] at e
+  exact ⟨_,List.perm_cons_erase mem,.cons₂ a e⟩
+
+theorem prize_heaviest {ps : List PrizeDisk} {a b : PrizeDisk}
+    (chosen : a ∈ prizeRepair ps) (available : b ∈ ps) (same : SameLocation a.1 b.1) :
+    b.2 ≤ a.2 := by
+  obtain ⟨sub,ok⟩ := prize_feasible ps
+  obtain ⟨ys,moved,rest⟩ := expose_member chosen
+  have front := prize_reorder moved ok
+  have absent := prize_no_second same front
+  obtain ⟨zs,perm,candidate⟩ := expose_available available (rest.trans sub) absent
+  have bound := prize_optimal candidate (prize_replace same front)
+  rw [← prize_invariant perm,prize_move moved,prize_cons,prize_cons] at bound
+  omega
+
+theorem later_heavier :
+    let a : FractionCenter := ⟨(2,2),2,by decide⟩
+    let b : FractionCenter := ⟨(5,5),5,by decide⟩
+    prizeRepair [(a,2),(b,9)] = [(b,9)] := by decide
+
+theorem weight_beats_count :
+    let c : FractionCenter := ⟨(2,2),1,by decide⟩
+    let ps := (c,5) :: mixedCorners.map (fun p => (p,1))
+    prizeRepair ps = [(c,5)] ∧ (repairPacking (ps.map Prod.fst)).length = 4 := by decide
+
 end Packing
