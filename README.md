@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Seven records are necessary and sufficient for three prescribed positive tie bonuses | Are seven distinct rational locations necessary? |
+| Geometry | Seven distinct legal locations are necessary and sufficient for three positive ties | How can multiplicities be preserved when merging records? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -789,9 +789,15 @@ Three strictly increasing positive tie bonuses force winning selections of sizes
 
 Let Q be the four-disk winner. The pair must contain a record p outside Q. If there are at most six records, the singleton, p and Q exhaust them. The triple must then contain p as well. Write the pair as p and q, with q in Q. Choose a triple member y outside the pair. It belongs to Q, so it is compatible with q, and the triple shows compatibility with p. This extends the winning pair, a contradiction. Combined with the preceding construction, seven is the minimum input length.
 
+### Counting locations instead of records
+
+The reduction `representatives` removes disks outside the square, then keeps a heaviest record at each remaining rational location. The reduced keys are distinct and cover exactly the legal locations of the original input. Each feasible selection can be matched by one of the same size and at least the same weight. In the reverse direction, every reduced selection is a sublist of the original input.
+
+These two comparisons preserve winning sizes at every uniform bonus. The seven-record lower bound therefore applies to the distinct legal locations themselves. The construction for arbitrary positive a < b < c attains equality. Multiplicities need separate treatment. For instance, two weight-seven copies of the same center give two winning singletons before reduction and one after it.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,093 nonblank lines and 1,345 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,185 nonblank lines and 1,357 theorem declarations including private lemmas.
 
 ```sh
 lake build
