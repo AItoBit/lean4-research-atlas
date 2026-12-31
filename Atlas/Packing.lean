@@ -7196,4 +7196,91 @@ theorem block_reordering {a b : Runs} (p : a.Perm b) (d : Nat) :
     exact List.perm_append_comm.append_right _
   | trans p q ih jh => exact ih.trans jh
 
+def unbeaten (xs : List PrizeDisk) (a : PrizeDisk) :=
+  xs.all fun b => decide (diskKey b = diskKey a → b.2 ≤ a.2)
+
+def elite (xs : List PrizeDisk) := xs.filter (unbeaten xs)
+
+theorem best_unbeaten {xs ys : List PrizeDisk} {d : Nat} (best : BestAt xs ys d)
+    {a : PrizeDisk} (ha : a ∈ ys) : unbeaten xs a = true := by
+  obtain ⟨sub,ok⟩ := (prize_choices _ _).mp best.1
+  obtain ⟨tail,p,small⟩ := expose_member ha
+  simp only [unbeaten,List.all_eq_true,decide_eq_true_eq]
+  intro b hb key
+  have same : SameLocation a.1 b.1 := (reduced_key_iff _ _).mp key.symm
+  have feasible : prizeValid (b::tail) := prize_replace same (prize_reorder p ok)
+  have incl : b::tail ⊆ xs := by
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | h
+    · exact hb
+    · exact sub.subset (small.subset h)
+  obtain ⟨zs,hz,q⟩ := subset_reorder (prize_nodup feasible) incl
+  have bound := bonus_lower hz (prize_reorder q.symm feasible) d
+  have hit := best.2
+  rw [prize_move q,q.length_eq,prize_cons,List.length_cons] at bound
+  rw [prize_move p,p.length_eq,prize_cons,List.length_cons] at hit
+  omega
+
+theorem short_filter {α : Type} (f : α → Bool) (k : Nat) (xs : List α) :
+    shortLists k (xs.filter f) = (shortLists k xs).filter (fun ys => ys.all f) := by
+  induction xs generalizing k with
+  | nil => cases k <;> simp [shortLists]
+  | cons a xs ih =>
+    cases k with
+    | zero => simp [shortLists]
+    | succ k =>
+      have step (rows : List (List α)) :
+          (rows.map (List.cons a)).filter (fun ys => ys.all f) =
+          if f a then (rows.filter (fun ys => ys.all f)).map (List.cons a) else [] := by
+        induction rows with
+        | nil => simp
+        | cons r rs hr =>
+          cases h : f a <;> cases g : r.all f <;>
+            simp [List.filter,h,g] at hr ⊢ <;> simp [hr]
+      rw [shortLists,List.filter_append,step]
+      cases h : f a <;> simp [List.filter,h,shortLists,ih]
+
+theorem choices_filter (f : PrizeDisk → Bool) (xs : List PrizeDisk) :
+    prizeChoices (xs.filter f) = (prizeChoices xs).filter (fun ys => ys.all f) := by
+  unfold prizeChoices
+  rw [short_filter,List.filter_filter,List.filter_filter]
+  simp only [Bool.and_comm]
+
+theorem elite_value (xs : List PrizeDisk) (d : Nat) :
+    bonusValue (elite xs) d = bonusValue xs d := by
+  apply Nat.le_antisymm
+  · obtain ⟨ys,sub,ok,_,hit⟩ := bonus_witness (elite xs) d
+    rw [hit]
+    exact bonus_lower (sub.trans List.filter_sublist) ok d
+  · obtain ⟨ys,sub,ok,_,hit⟩ := bonus_witness xs d
+    have best : BestAt xs ys d := ⟨(prize_choices _ _).mpr ⟨sub,ok⟩,hit.symm⟩
+    have mem : ys ∈ prizeChoices (elite xs) := by
+      rw [elite,choices_filter,List.mem_filter]
+      exact ⟨best.1,List.all_eq_true.mpr (fun _ ha => best_unbeaten best ha)⟩
+    rw [hit]
+    exact bonus_lower ((prize_choices _ _).mp mem).1 ok d
+
+theorem elite_winners (xs : List PrizeDisk) (d : Nat) :
+    winnersAt (elite xs) d = winnersAt xs d := by
+  unfold winnersAt
+  rw [elite_value,elite,choices_filter,List.filter_filter]
+  have keep (ys : List PrizeDisk) (hy : ys ∈ prizeChoices xs)
+      (h : prize ys + ys.length*d = bonusValue xs d) : ys.all (unbeaten xs) = true :=
+    List.all_eq_true.mpr (fun _ ha => best_unbeaten (show BestAt xs ys d from ⟨hy,h⟩) ha)
+  generalize prizeChoices xs = rows at *
+  induction rows with
+  | nil => rfl
+  | cons y ys ih =>
+    have tail := ih (fun z hz => keep z (List.mem_cons_of_mem _ hz))
+    by_cases h : prize y + y.length*d = bonusValue xs d
+    · have good := keep y (by simp) h
+      simp [List.filter,h,good,tail]
+    · simp [List.filter,h,tail]
+
+theorem elite_ties :
+    let p : FractionCenter := ⟨(1,1),1,by decide⟩
+    let q : FractionCenter := ⟨(2,2),2,by decide⟩
+    let xs : List PrizeDisk := [(p,2),(q,5),(p,5)]
+    elite xs = [(q,5),(p,5)] ∧ (winnersAt (elite xs) 0).length = 2 := by decide
+
 end Packing

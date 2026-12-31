@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Optimal counts are invariant under all input permutations | Can we compress mixed rewards at one location? |
+| Geometry | Strictly dominated rewards can be removed without losing any tied winner | Can we filter blocks without expanding copies? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -817,9 +817,15 @@ The compressed sequence can change when the input is reordered. The number of op
 
 The underlying theorem `block_sum_permutation` works with any valid starting prefix, any remaining capacity and any score unchanged by permuting the selected records. A score that rewards the first selected disk differently from the last falls outside this hypothesis. The proof does not claim that a tie-breaking algorithm returns the same representative.
 
+### Which records can be discarded?
+
+At each rational center, keep every record attaining the local maximum reward. For instance, take two records with rewards 2 and 5 at (1, 1) and another with reward 5 at (2/2, 2/2). The filter removes the 2 and retains both copies of the 5 in their original order. At zero bonus, both singletons win.
+
+The proof of `best_unbeaten` replaces a strictly inferior record by a better one at the same center, preserving feasibility and cardinality. The lemma `short_filter` relates filtering the input to filtering the enumerated selections. Together they give `elite_winners`, equality of ordered lists for every natural bonus, including repeated entries.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,607 nonblank lines and 1,403 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,686 nonblank lines and 1,409 theorem declarations including private lemmas.
 
 ```sh
 lake build
