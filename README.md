@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact mean from one term per unordered pair of frequencies | Can we avoid factorial-sized integers? |
+| Geometry | Exact mean with a common denominator from frequency sums | Can each term be reduced before combining denominators? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -939,9 +939,15 @@ Each record contributes one self-comparison except when opening its center. For 
 
 Theorem `frequencyTotal_exact` certifies the integer total over N! shuffles. The implementation uses the two directed integer contributions inside each pair, with the factorial applied before division. Once frequencies are available it evaluates one term per unordered pair, retaining repeated frequencies for distinct centers. The cost of arithmetic with factorial-sized integers is separate from the pair count.
 
+### Exact means without computing a factorial
+
+For a list of positive frequencies ns, compute D = `profileDen ns` and P = `meanNumerator ns`. The expected grouping cost is P/D. The denominator is the least common multiple of the sums of sizes of pairs of distinct centers. It defaults to one if there are fewer than two centers. Repeated frequencies remain separate entries.
+
+For three centers with 1,000 records each, the calculation returns 11,994,000 / 2,000 = 5,997. The fraction need not be reduced. Theorem `shuffle_mean_fraction` certifies that D is positive and that multiplying P by the number of shuffles gives D times the total cost over all labeled shuffles. Factorials occur in the specification and proof only. The denominator can still grow with the number of distinct pair sums.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,659 nonblank lines and 1,598 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,769 nonblank lines and 1,610 theorem declarations including private lemmas.
 
 ```sh
 lake build
