@@ -5372,4 +5372,130 @@ theorem top_tie_example :
     topRecords [(a,7),(b,3),(c,7)] = [(a,7),(b,3)] ∧
     topRecords [(a,7),(b,3),(c,8)] = [(b,3),(c,8)] := by decide
 
+def bonus (d : Nat) (a : PrizeDisk) : PrizeDisk := (a.1,a.2+d)
+
+def bonusValue (xs : List PrizeDisk) (d : Nat) :=
+  prize (prizeRepair (xs.map (bonus d)))
+
+theorem bonus_zero (xs : List PrizeDisk) : bonusValue xs 0 = prize (prizeRepair xs) := by
+  have eq : bonus 0 = id := by funext a; rfl
+  simp [bonusValue,eq]
+
+theorem bonus_feasible (xs : List PrizeDisk) (d : Nat) :
+    prizeValid (xs.map (bonus d)) ↔ prizeValid xs := by
+  simp [prizeValid,List.map_map,Function.comp_def,bonus]
+
+theorem bonus_sum (xs : List PrizeDisk) (d : Nat) :
+    prize (xs.map (bonus d)) = prize xs + xs.length*d := by
+  induction xs with
+  | nil => simp [prize,totalWeight]
+  | cons a xs ih =>
+    rw [List.map_cons,prize_cons,prize_cons,ih,List.length_cons,Nat.succ_mul]
+    change a.2 + d + _ = _
+    omega
+
+theorem bonus_lower {ys xs : List PrizeDisk} (sub : ys.Sublist xs)
+    (ok : prizeValid ys) (d : Nat) :
+    prize ys + ys.length*d ≤ bonusValue xs d := by
+  rw [← bonus_sum]
+  exact prize_optimal (sub.map (bonus d)) ((bonus_feasible _ _).mpr ok)
+
+theorem bonus_witness (xs : List PrizeDisk) (d : Nat) :
+    ∃ ys : List PrizeDisk, ys.Sublist xs ∧ prizeValid ys ∧ ys.length ≤ 4 ∧
+      bonusValue xs d = prize ys + ys.length*d := by
+  obtain ⟨sub,ok⟩ := prize_feasible (xs.map (bonus d))
+  obtain ⟨ys,hy,eq⟩ := List.sublist_map_iff.mp sub
+  rw [eq,bonus_feasible] at ok
+  have cap := fraction_upper ok
+  rw [List.length_map] at cap
+  exact ⟨ys,hy,ok,cap,by rw [bonusValue,eq,bonus_sum]⟩
+
+theorem bonus_increment (xs : List PrizeDisk) (d t : Nat) :
+    bonusValue xs d ≤ bonusValue xs (d+t) ∧
+    bonusValue xs (d+t) ≤ bonusValue xs d + 4*t := by
+  obtain ⟨a,sa,va,_,ea⟩ := bonus_witness xs d
+  obtain ⟨b,sb,vb,cb,eb⟩ := bonus_witness xs (d+t)
+  have lo := bonus_lower sa va (d+t)
+  have hi := bonus_lower sb vb d
+  have bound := Nat.mul_le_mul_right t cb
+  rw [Nat.mul_add] at lo eb
+  omega
+
+theorem bonus_convex (xs : List PrizeDisk) (d t : Nat) :
+    2 * bonusValue xs (d+t) ≤ bonusValue xs d + bonusValue xs (d+t+t) := by
+  obtain ⟨ys,sub,ok,_,eq⟩ := bonus_witness xs (d+t)
+  have left := bonus_lower sub ok d
+  have right := bonus_lower sub ok (d+t+t)
+  simp only [Nat.mul_add] at eq right
+  omega
+
+theorem bonus_size_mono {xs a b : List PrizeDisk} {d e : Nat} (lt : d < e)
+    (sa : a.Sublist xs) (va : prizeValid a) (sb : b.Sublist xs) (vb : prizeValid b)
+    (ea : bonusValue xs d = prize a + a.length*d)
+    (eb : bonusValue xs e = prize b + b.length*e) : a.length ≤ b.length := by
+  have l := bonus_lower sa va e
+  have r := bonus_lower sb vb d
+  apply Nat.le_of_mul_le_mul_right _ (show 0 < e-d by omega)
+  rw [Nat.mul_sub,Nat.mul_sub]
+  have ha := Nat.mul_le_mul_left a.length (Nat.le_of_lt lt)
+  have hb := Nat.mul_le_mul_left b.length (Nat.le_of_lt lt)
+  omega
+
+def ApproxCover (d : Nat) (xs ys : List PrizeDisk) : Prop :=
+  ∀ a ∈ xs, ∃ b ∈ ys, diskKey b = diskKey a ∧ a.2 ≤ b.2 + d
+
+theorem approx_bound {xs ys : List PrizeDisk} {d : Nat} (h : ApproxCover d xs ys) :
+    prize (prizeRepair xs) ≤ prize (prizeRepair ys) + 4*d := by
+  have cover : RewardCover xs (ys.map (bonus d)) := by
+    intro a ha
+    obtain ⟨b,hb,eq,le⟩ := h a ha
+    exact ⟨bonus d b,List.mem_map_of_mem hb,eq,le⟩
+  have bound := (bonus_increment ys 0 d).2
+  rw [Nat.zero_add,bonus_zero] at bound
+  exact Nat.le_trans (reward_monotone cover) bound
+
+theorem approx_compose {xs ys zs : List PrizeDisk} {d e : Nat}
+    (h : ApproxCover d xs ys) (g : ApproxCover e ys zs) : ApproxCover (d+e) xs zs := by
+  intro a ha
+  obtain ⟨b,hb,kb,lb⟩ := h a ha
+  obtain ⟨c,hc,kc,lc⟩ := g b hb
+  exact ⟨c,hc,kc.trans kb,by omega⟩
+
+theorem reward_stability {xs ys : List PrizeDisk} {d : Nat}
+    (h : ApproxCover d xs ys) (g : ApproxCover d ys xs) :
+    (prize (prizeRepair xs) - prize (prizeRepair ys)) +
+      (prize (prizeRepair ys) - prize (prizeRepair xs)) ≤ 4*d := by
+  have := approx_bound h
+  have := approx_bound g
+  omega
+
+def uniformCorners (w : Nat) : List PrizeDisk := mixedCorners.map fun p => (p,w)
+
+theorem uniform_value (w : Nat) : prize (prizeRepair (uniformCorners w)) = 4*w := by
+  have ok : prizeValid (uniformCorners w) := by
+    simpa [prizeValid,uniformCorners,List.map_map,Function.comp_def] using mixed_optimal.1
+  have lower := prize_optimal (List.Sublist.refl _) ok
+  have value : prize (uniformCorners w) = 4*w := by
+    simp [uniformCorners,mixedCorners,prize,totalWeight]
+    omega
+  have upper := (bonus_increment (uniformCorners 0) 0 w).2
+  rw [Nat.zero_add,bonus_zero] at upper
+  have eq : (uniformCorners 0).map (bonus w) = uniformCorners w := by
+    simp [uniformCorners,List.map_map,Function.comp_def,bonus]
+  have zero : prize (prizeRepair (uniformCorners 0)) = 0 := by decide
+  rw [bonusValue,eq,zero] at upper
+  omega
+
+theorem sharp_reward_change (w d : Nat) :
+    ApproxCover d (uniformCorners (w+d)) (uniformCorners w) ∧
+    ApproxCover d (uniformCorners w) (uniformCorners (w+d)) ∧
+    prize (prizeRepair (uniformCorners (w+d))) = prize (prizeRepair (uniformCorners w)) + 4*d := by
+  refine ⟨?_,?_,by rw [uniform_value,uniform_value,Nat.mul_add]⟩
+  · intro a ha
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp ha
+    exact ⟨(p,w),List.mem_map_of_mem hp,rfl,Nat.le_refl _⟩
+  · intro a ha
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp ha
+    exact ⟨(p,w+d),List.mem_map_of_mem hp,rfl,by change w ≤ w+d+d; omega⟩
+
 end Packing

@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | One maximum-weight representative per rational location preserves optimal value | How sensitive is the optimum to reward perturbations? |
+| Geometry | Sharp reward stability and convexity under uniform bonuses | Which bonus forces maximum cardinality? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -729,9 +729,15 @@ The relation `RewardCover xs ys` requires each record of xs to have an equivalen
 
 The function `topRecords` keeps a maximum-weight representative of each location, retaining the earlier record on ties. The reduced list covers the original and is itself a sublist. The two inequalities yield `top_optimum`. The theorem `top_repair_original` certifies that the reduced solver returns a feasible sublist of the original input attaining its optimal reward. The guarantee concerns the score and feasibility. It does not assert equality of all tie-breaking decisions.
 
+### Sharp reward stability
+
+Allow each record to be replaced at the same rational location with a loss of at most d. When this matching condition holds in both directions, the optimal scores differ by at most 4d. Neither equal list lengths nor a bijection of records is required. Four corners with all weights raised from w to w+d attain the bound. The factor four is therefore best possible for this square.
+
+The proof adds a uniform bonus t to every disk. Each feasible sublist contributes its original score plus its length times t. The optimum is the maximum of these affine functions, whose slopes lie between zero and four. Theorems `bonus_increment` and `bonus_convex` give the discrete increment bound and midpoint inequality. The theorem `bonus_size_mono` compares any optimal choices at two strictly ordered bonuses, even if an endpoint admits multiple winners.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,009 nonblank lines and 1,250 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,118 nonblank lines and 1,263 theorem declarations including private lemmas.
 
 ```sh
 lake build
