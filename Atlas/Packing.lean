@@ -9830,7 +9830,7 @@ theorem mean_integral (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) :
   constructor
   · rintro ⟨p,hp⟩
     have le := mean_minimal ns pos p 1 (by decide) (by rw [hp,Nat.mul_one,Nat.mul_comm])
-    have gt := lowest_positive _ _ (reduced_fraction ns pos).1
+    have gt := lowest_positive (reducedNumerator ns) _ (reduced_fraction ns pos).1
     unfold exactMean at le ⊢
     omega
   · intro one
