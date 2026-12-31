@@ -7237,7 +7237,7 @@ theorem short_filter {α : Type} (f : α → Bool) (k : Nat) (xs : List α) :
         | cons r rs hr =>
           cases h : f a <;> cases g : r.all f <;>
             simp [List.filter,h,g] at hr ⊢ <;> simp [hr]
-      rw [shortLists (k+1) (a::xs),List.filter_append,step]
+      rw [shortLists,List.filter_append,step]
       cases h : f a <;> simp [List.filter,h,shortLists,ih]
 
 theorem choices_filter (f : PrizeDisk → Bool) (xs : List PrizeDisk) :
