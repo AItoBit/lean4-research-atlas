@@ -8990,4 +8990,112 @@ theorem shuffle_example :
     let orders := ticketOrders [a,a,a,b]
     orders.length = 24 ∧ totalWeight orders scanTickets = 84 := by decide
 
+def firstEligible {α : Type} (p : α → Bool) (w : α → Nat) : List α → Nat
+  | [] => 0
+  | x::xs => if p x then w x else firstEligible p w xs
+
+def eligibleMass {α : Type} (xs : List α) (p : α → Bool) (w : α → Nat) :=
+  totalWeight xs (fun x => if p x then w x else 0)
+
+def eligibleCount {α : Type} (xs : List α) (p : α → Bool) :=
+  eligibleMass xs p (fun _ => 1)
+
+theorem ignore_head {α : Type} [DecidableEq α] (xs : List α) (p : α → Bool)
+    (w : α → Nat) (x : α) (mem : x ∈ xs) (miss : p x = false) :
+    eligibleMass xs p w = eligibleMass (xs.erase x) p w := by
+  unfold eligibleMass
+  rw [weight_perm (List.perm_cons_erase mem)]
+  simp [totalWeight,miss]
+
+theorem race_balance {α : Type} (xs : List α) (p : α → Bool) (w : α → Nat) :
+    totalWeight xs (fun x => if p x then eligibleCount xs p * w x else eligibleMass xs p w) =
+      xs.length * eligibleMass xs p w := by
+  let m := eligibleCount xs p
+  let t := eligibleMass xs p w
+  let f := fun x => if p x then m * w x else t
+  let g := fun x => if p x then 1 else 0
+  let h := fun x => if p x then w x else 0
+  have e : totalWeight xs (fun x => f x + t * g x) =
+      totalWeight xs (fun x => t + m * h x) := by
+    apply weight_congr
+    intro x _
+    cases hx : p x <;> simp [f,g,h,hx,Nat.add_comm]
+  rw [weight_add,weight_add,scale_total,scale_total,constant_mass] at e
+  change totalWeight xs f + t * m = xs.length * t + m * t at e
+  rw [Nat.mul_comm m t] at e
+  exact Nat.add_right_cancel e
+
+theorem first_eligible_mass {α : Type} [DecidableEq α] (k : Nat) (xs : List α)
+    (len : xs.length = k) (p : α → Bool) (w : α → Nat) :
+    eligibleCount xs p * totalWeight (rowOrders k xs) (firstEligible p w) =
+      orderFactorial k * eligibleMass xs p w := by
+  induction k generalizing xs with
+  | zero =>
+    have e := List.length_eq_zero_iff.mp len
+    subst xs
+    rfl
+  | succ k ih =>
+    let m := eligibleCount xs p
+    let t := eligibleMass xs p w
+    let f := fun x => if p x then m * w x else t
+    rw [rowOrders,weight_flat,← scale_total]
+    calc
+      _ = totalWeight xs (fun x => orderFactorial k * f x) := by
+        apply weight_congr
+        intro x mem
+        have small : (xs.erase x).length = k := by
+          rw [List.length_erase_of_mem mem,len]
+          omega
+        rw [weight_map]
+        cases hx : p x with
+        | false =>
+          have count : eligibleCount xs p = eligibleCount (xs.erase x) p :=
+            ignore_head xs p _ x mem hx
+          simp only [firstEligible,hx,Bool.false_eq_true,if_false,f,t]
+          rw [count,ih _ small,ignore_head xs p w x mem hx]
+        | true =>
+          simp only [firstEligible,hx,if_true,f,m]
+          rw [constant_mass,rowOrders_count _ _ small]
+          exact Nat.mul_left_comm _ _ _
+      _ = _ := by
+        rw [scale_total]
+        have balance : totalWeight xs f = xs.length * t := race_balance xs p w
+        rw [balance,len,orderFactorial,Nat.mul_left_comm,Nat.mul_assoc]
+
+def raceWins (xs : List PrizeDisk) (p : PrizeDisk → Bool) (w : PrizeDisk → Nat) :=
+  totalWeight (ticketOrders xs) (firstEligible (fun t => p t.2) (fun t => w t.2))
+
+theorem label_mass (xs : List PrizeDisk) (p : PrizeDisk → Bool) (w : PrizeDisk → Nat) :
+    eligibleMass (labelFrom 0 xs) (fun t => p t.2) (fun t => w t.2) = eligibleMass xs p w := by
+  unfold eligibleMass
+  rw [← weight_map _ Prod.snd (fun a => if p a then w a else 0),label_values]
+
+theorem race_exact (xs : List PrizeDisk) (p : PrizeDisk → Bool) (w : PrizeDisk → Nat) :
+    eligibleCount xs p * raceWins xs p w = orderFactorial xs.length * eligibleMass xs p w := by
+  have e := first_eligible_mass _ _ (label_length 0 xs) (fun t => p t.2) (fun t => w t.2)
+  have cnt : eligibleCount (labelFrom 0 xs) (fun t => p t.2) = eligibleCount xs p :=
+    label_mass xs p (fun _ => 1)
+  rw [cnt,label_mass] at e
+  exact e
+
+def centerRace (a b : PrizeDisk) (x : PrizeDisk) :=
+  decide (diskKey x = diskKey a ∨ diskKey x = diskKey b)
+
+def centerHit (a x : PrizeDisk) := if diskKey x = diskKey a then 1 else 0
+
+theorem pair_race (xs : List PrizeDisk) (a b : PrizeDisk) :
+    eligibleCount xs (centerRace a b) * raceWins xs (centerRace a b) (centerHit a) =
+      orderFactorial xs.length * totalWeight xs (centerHit a) := by
+  rw [race_exact]
+  apply congrArg (orderFactorial xs.length * ·)
+  apply weight_congr
+  intro x _
+  by_cases h : diskKey x = diskKey a <;> simp [centerHit,centerRace,h]
+
+theorem outsider_example :
+    let a : PrizeDisk := (⟨(1,1),1,by decide⟩,1)
+    let b : PrizeDisk := (⟨(3,3),1,by decide⟩,1)
+    let c : PrizeDisk := (⟨(1,3),1,by decide⟩,1)
+    raceWins [a,b,a,c] (centerRace a b) (centerHit a) = 16 := by decide
+
 end Packing

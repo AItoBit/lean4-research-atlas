@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Labeled shuffles and exact cost totals for two centers | What changes with three centers? |
+| Geometry | First discovery probabilities in the presence of other centers | Can pairwise probabilities give the full expected cost? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -911,9 +911,15 @@ In a uniform shuffle of labeled records, each possible rightmost record has the 
 
 The function `labelFrom` assigns a different index to every input position. Theorems `ticket_orders_exact`, `ticket_orders_unique` and `ticket_orders_count` certify that the enumerator lists all labeled permutations exactly once. The scan receives the reverse of each order because grouping starts at the rightmost record. For three identical records and one other, each of the four possible first labels has six completions. The example `shuffle_example` evaluates all 24 orders and verifies a total of 84 comparisons, hence a mean of 3.5. The enumeration is a small-instance reference. For two centers, the closed formula avoids generating these factorially many orders.
 
+### Which of two centers appears first?
+
+Choose two distinct occupied centers A and B with m and n records. In a uniform labeled shuffle, the chance that A appears before B in scan order is m/(m+n). For example, among the 24 orders of A₁, B₁, A₂ and C₁, exactly 16 discover A before B. The record from C can appear anywhere. This is a relative order probability, not the probability that A is first among all three centers.
+
+Theorem `first_eligible_mass` treats an arbitrary Boolean eligibility test and natural-valued score. If K records qualify and their scores sum to S, multiplying the total first-eligible score over all N! labeled orders by K gives N! times S. The score is zero when no record qualifies. Theorem `pair_race` specializes the test to membership in either center and awards one point for A. Division to obtain a probability requires K positive.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,191 nonblank lines and 1,565 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,286 nonblank lines and 1,572 theorem declarations including private lemmas.
 
 ```sh
 lake build
