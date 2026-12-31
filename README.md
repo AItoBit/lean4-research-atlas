@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Partial row repair preserves outputs and error positions | Can successive repairs reuse a growing checkpoint? |
+| Primes | Growing checkpoints preserve outputs across successive repairs | Can repeated prefix copying be avoided? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -201,9 +201,15 @@ Given an error at zero-based position i, saveRow retains the first i verified ca
 
 Theorem repaired_position restores the absolute position of the next diagnostic. Theorem repair_inside_batch combines the partial row with saved complete rows and a replacement tail. Missing, extra and invalid claims all use the same restart rule.
 
+### Successive repairs
+
+The function extendRow joins a saved checkpoint to the verified prefix of a new attempt. Theorem extendRow_eq proves that this is equivalent to checking the concatenated data from the start. The next fault position is the saved input length plus the local offset. An immediate failure leaves the checkpoint unchanged.
+
+The function repairSequence accepts a list of replacement suffixes. Each starts at the current unresolved position. Theorem sequence_verified proves that the concatenation of the accepted parts passes the original verifier and returns the accumulated output. Unresolved data are not included. The caller must track completeness separately. The current representation can copy old prefixes during append.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,271 nonblank lines and 521 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,384 nonblank lines and 533 theorem declarations including private lemmas.
 
 ```sh
 lake build

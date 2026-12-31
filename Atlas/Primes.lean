@@ -4537,5 +4537,135 @@ theorem repair_inside_batch {prior : List ClaimRow} (saved : Checkpoint table pr
   obtain ⟨a,b⟩ := saveRow_failed hit
   rw [resumePartialBatch_eq,a,b,← values,← claims,List.take_append_drop,List.take_append_drop]
 
+theorem checkpoint_valid (a : RowCheckpoint table) :
+    checkClaims table a.inputs a.claims = true :=
+  ((indexed_spec _ _ _ _).mp a.certified).1
+
+theorem checkpoint_ext {a b : RowCheckpoint table} (inputs : a.inputs = b.inputs)
+    (claims : a.claims = b.claims) : a = b := by
+  have eq := a.certified
+  rw [inputs,claims,b.certified] at eq
+  have output := Option.some.inj eq
+  cases a
+  cases b
+  simp only at inputs claims output
+  subst_vars
+  rfl
+
+def joinRows (a b : RowCheckpoint table) : RowCheckpoint table where
+  inputs := a.inputs ++ b.inputs
+  claims := a.claims ++ b.claims
+  output := a.output ++ b.output
+  certified := by
+    rw [← resumeRow_eq,resumeRow,b.certified]
+    rfl
+
+theorem join_assoc (a b c : RowCheckpoint table) :
+    joinRows (joinRows a b) c = joinRows a (joinRows b c) := by
+  apply checkpoint_ext <;> simp [joinRows,List.append_assoc]
+
+def emptyRow (table : Array Nat) : RowCheckpoint table :=
+  ⟨[],[],[],rfl⟩
+
+theorem join_empty (a : RowCheckpoint table) :
+    joinRows a (emptyRow table) = a ∧ joinRows (emptyRow table) a = a := by
+  constructor <;> apply checkpoint_ext <;> simp [joinRows,emptyRow]
+
+theorem saveRow_clean (pass : checkClaims table xs cs = true) :
+    (saveRow table xs cs).inputs = xs ∧ (saveRow table xs cs).claims = cs := by
+  unfold saveRow
+  split
+  next => exact ⟨rfl,rfl⟩
+  next h => rw [(row_clean _ _ _).mpr pass] at h; contradiction
+
+def extendRow (a : RowCheckpoint table) (ys : List Nat) (ds : List IndexClaim) :=
+  joinRows a (saveRow table ys ds)
+
+theorem extendRow_eq (a : RowCheckpoint table) (ys : List Nat) (ds : List IndexClaim) :
+    extendRow a ys ds = saveRow table (a.inputs ++ ys) (a.claims ++ ds) := by
+  have ok := checkpoint_valid a
+  cases h : diagnoseRow table ys ds with
+  | none =>
+    have pass := (row_clean _ _ _).mp h
+    obtain ⟨x,y⟩ := saveRow_clean pass
+    obtain ⟨u,v⟩ := saveRow_clean ((check_after_prefix ok ys ds).trans pass)
+    apply checkpoint_ext
+    · exact (congrArg (a.inputs ++ ·) x).trans u.symm
+    · exact (congrArg (a.claims ++ ·) y).trans v.symm
+  | some e =>
+    obtain ⟨j,g⟩ := e
+    have diag := diagnose_after_prefix ok ys ds
+    rw [h] at diag
+    have hit : diagnoseRow table (a.inputs ++ ys) (a.claims ++ ds) =
+        some (a.inputs.length+j,g) := diag
+    obtain ⟨x,y⟩ := saveRow_failed h
+    obtain ⟨u,v⟩ := saveRow_failed hit
+    rw [List.take_append] at u
+    rw [← claims_length ok,List.take_append] at v
+    apply checkpoint_ext
+    · exact (congrArg (a.inputs ++ ·) x).trans u.symm
+    · exact (congrArg (a.claims ++ ·) y).trans v.symm
+
+theorem extendRow_progress (a : RowCheckpoint table)
+    (hit : diagnoseRow table xs cs = some (i,f)) :
+    (extendRow a xs cs).inputs.length = a.inputs.length + i ∧
+    diagnoseRow table (a.inputs ++ xs) (a.claims ++ cs) = some (a.inputs.length+i,f) := by
+  constructor
+  · change (a.inputs ++ (saveRow table xs cs).inputs).length = _
+    rw [List.length_append,(saveRow_failed hit).1,(verified_part hit).2]
+  · rw [diagnose_after_prefix (checkpoint_valid a),hit]
+    rfl
+
+theorem immediate_failure (a : RowCheckpoint table)
+    (hit : diagnoseRow table xs cs = some (0,f)) : extendRow a xs cs = a := by
+  obtain ⟨x,y⟩ := saveRow_failed hit
+  apply checkpoint_ext <;> simp [extendRow,joinRows,x,y]
+
+def repairSequence (state : RowCheckpoint table) : List ClaimRow → RowCheckpoint table
+  | [] => state
+  | attempt :: rest =>
+    repairSequence (extendRow state attempt.candidates attempt.claims) rest
+
+def acceptedParts (table : Array Nat) (attempts : List ClaimRow) :=
+  attempts.map (fun row => saveRow table row.candidates row.claims)
+
+theorem repair_sequence_append (state : RowCheckpoint table) (left right : List ClaimRow) :
+    repairSequence state (left ++ right) = repairSequence (repairSequence state left) right := by
+  induction left generalizing state with
+  | nil => rfl
+  | cons row rest ih => rw [List.cons_append,repairSequence,repairSequence,ih]
+
+theorem repair_sequence_spec (state : RowCheckpoint table) (attempts : List ClaimRow) :
+    let parts := acceptedParts table attempts
+    let finalState := repairSequence state attempts
+    finalState.inputs = state.inputs ++ (parts.map RowCheckpoint.inputs).flatten ∧
+    finalState.claims = state.claims ++ (parts.map RowCheckpoint.claims).flatten ∧
+    finalState.output = state.output ++ (parts.map RowCheckpoint.output).flatten := by
+  induction attempts generalizing state with
+  | nil => simp [repairSequence,acceptedParts]
+  | cons row rest ih =>
+    have step := ih (extendRow state row.candidates row.claims)
+    obtain ⟨a,b,c⟩ := step
+    simp only [repairSequence,acceptedParts,List.map_cons,List.flatten_cons]
+    rw [a,b,c]
+    simp [extendRow,joinRows,acceptedParts,List.append_assoc]
+
+theorem sequence_verified (state : RowCheckpoint table) (attempts : List ClaimRow) :
+    let parts := acceptedParts table attempts
+    indexedFilter table (state.inputs ++ (parts.map RowCheckpoint.inputs).flatten)
+      (state.claims ++ (parts.map RowCheckpoint.claims).flatten) =
+      some (state.output ++ (parts.map RowCheckpoint.output).flatten) := by
+  obtain ⟨a,b,c⟩ := repair_sequence_spec state attempts
+  have proof := (repairSequence state attempts).certified
+  rw [a,b,c] at proof
+  exact proof
+
+theorem sequence_monotone (state : RowCheckpoint table) (attempts : List ClaimRow) :
+    state.inputs.length ≤ (repairSequence state attempts).inputs.length ∧
+    state.output.length ≤ (repairSequence state attempts).output.length := by
+  obtain ⟨a,_,c⟩ := repair_sequence_spec state attempts
+  rw [a,c,List.length_append,List.length_append]
+  omega
+
 end PartialRows
 end Primes
