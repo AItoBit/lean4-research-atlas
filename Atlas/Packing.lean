@@ -6340,7 +6340,7 @@ theorem score_pairs_fold (xs : List PrizeDisk) :
   generalize prizeChoices xs = rows
   induction rows with
   | nil => rfl
-  | cons a rows ih => simp [ih]
+  | cons a rows ih => rw [List.map_cons,List.foldr_cons,ih]
 
 theorem score_wins {xs : List PrizeDisk} {k w d : Nat}
     (mem : (k,w) ∈ scorePairs xs)
@@ -6376,8 +6376,9 @@ theorem prescribed_bound {a b c d t : Nat} (bc : b ≤ c)
     (three : c+3*d ≤ t) (four : 4*d ≤ t) :
     ∀ r ∈ scorePairs (prescribedDisks a b c), r.2 + r.1*d ≤ t := by
   rw [prescribed_scores]
-  simp only [List.forall_mem_cons,List.forall_mem_nil,and_true]
-  omega
+  simp only [List.forall_mem_cons,List.forall_mem_nil,and_true,Nat.one_mul,Nat.zero_mul,Nat.zero_add]
+  repeat' apply And.intro
+  all_goals omega
 
 theorem prescribed_winners {a b c : Nat} (ab : a < b) (bc : b < c) :
     let xs := prescribedDisks a b c
