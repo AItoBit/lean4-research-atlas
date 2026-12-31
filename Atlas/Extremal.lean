@@ -1370,4 +1370,203 @@ theorem boundary_family {k : Nat} (pos : 0 < k) :
   · rw [show 2*k+3 = 3+k+k by omega]
     exact subdivision_obstruction pos pos
 
+def core (a b : Nat) := 1 :: 2 :: (leftBlock a ++ rightBlock a b)
+
+def naturalSide (a i : Nat) : Bool := decide (cycleClass a i = 1 ∨ cycleClass a i = 3)
+
+theorem core_size (a b : Nat) : (core a b).length = a+b+2 := by
+  simp [core,leftBlock,rightBlock]
+
+theorem ordinary_classes {a b i : Nat} (h : i ∈ leftBlock a ++ rightBlock a b) :
+    cycleClass a i = 3 ∨ cycleClass a i = 2 := by
+  rcases List.mem_append.mp h with l | r
+  · exact Or.inl (left_class l)
+  · exact Or.inr (right_class r)
+
+theorem natural_match {a b i j : Nat} (hi : i ∈ core a b)
+    (hj : j ∈ leftBlock a ++ rightBlock a b) :
+    edits (subdivided a) (naturalSide a) i j = false := by
+  have ci : cycleClass a i = 1 ∨ cycleClass a i = 4 ∨
+      cycleClass a i = 3 ∨ cycleClass a i = 2 := by
+    simp only [core,List.mem_cons] at hi
+    rcases hi with rfl | rfl | h
+    · exact Or.inl rfl
+    · exact Or.inr (Or.inl rfl)
+    · exact Or.inr (Or.inr (ordinary_classes h))
+  unfold edits cutGraph naturalSide subdivided
+  rcases ci with h | h | h | h <;> rcases ordinary_classes hj with k | k <;>
+    rw [h,k] <;> decide
+
+theorem natural_core_cost (a b : Nat) :
+    edges (edits (subdivided a) (naturalSide a)) (core a b) = 1 := by
+  let g := edits (subdivided a) (naturalSide a)
+  let rest := leftBlock a ++ rightBlock a b
+  have matchAll : ∀ i ∈ core a b, ∀ j ∈ rest, g i j = false :=
+    fun _ hi _ hj => natural_match hi hj
+  have zero := independent_edges g rest (fun i hi => matchAll i (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hi)))
+  have one := uniform_degree g rest 1 false (matchAll 1 (by simp [core]))
+  have two := uniform_degree g rest 2 false (matchAll 2 (by simp [core]))
+  change edges g (1 :: 2 :: rest) = 1
+  rw [edges,edges,degree_cons,zero,one,two]
+  rfl
+
+theorem cut_disagreement (s t : Nat → Bool) (xs : List Nat) :
+    edges (edits (cutGraph s) t) xs = edges (cutGraph (fun i => s i != t i)) xs := by
+  apply edges_congr
+  intro i _ j _
+  simp only [edits,cutGraph]
+  cases s i <;> cases s j <;> cases t i <;> cases t j <;> rfl
+
+theorem edit_triangle (g : Graph) (s t : Nat → Bool) (xs : List Nat) :
+    edges (edits (cutGraph s) t) xs ≤ edges (edits g s) xs + edges (edits g t) xs := by
+  have row (x : Nat) (ys : List Nat) :
+      degree (edits (cutGraph s) t) ys x ≤ degree (edits g s) ys x + degree (edits g t) ys x := by
+    induction ys with
+    | nil => exact Nat.le_refl _
+    | cons y ys ih =>
+      rw [degree_cons,degree_cons,degree_cons]
+      unfold edits at *
+      cases g x y <;> cases cutGraph s x y <;> cases cutGraph t x y <;>
+        simp [Bool.toNat] <;> omega
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons x xs ih =>
+    rw [edges,edges,edges]
+    have h := row x xs
+    omega
+
+theorem cut_gap (s : Nat → Bool) (xs : List Nat) :
+    edges (cutGraph s) xs = 0 ∨ xs.length ≤ edges (cutGraph s) xs + 1 := by
+  rw [cut_size]
+  have sum := split_count s xs
+  generalize (xs.filter s).length = a at *
+  generalize (xs.filter (fun i => !s i)).length = b at *
+  cases a with
+  | zero => simp
+  | succ a =>
+    cases b with
+    | zero => simp
+    | succ b =>
+      right
+      rw [Nat.succ_mul,Nat.mul_succ]
+      omega
+
+def agreesCore (a b : Nat) (s : Nat → Bool) : Prop :=
+  ∀ i ∈ core a b, ∀ j ∈ core a b, cutGraph s i j = cutGraph (naturalSide a) i j
+
+theorem different_core_cost (a b : Nat) (s : Nat → Bool) (diff : ¬ agreesCore a b s) :
+    a+b ≤ edges (edits (subdivided a) s) (core a b) := by
+  have bound := edit_triangle (subdivided a) (naturalSide a) s (core a b)
+  rw [natural_core_cost,cut_disagreement] at bound
+  rcases cut_gap (fun i => naturalSide a i != s i) (core a b) with zero | large
+  · exfalso
+    apply diff
+    rw [← cut_disagreement] at zero
+    have sym : SymmetricOn (edits (cutGraph (naturalSide a)) s) (core a b) := by
+      intro i _ j _
+      simp only [edits,cutGraph]
+      cases naturalSide a i <;> cases naturalSide a j <;> cases s i <;> cases s j <;> rfl
+    have diag : ∀ i ∈ core a b, edits (cutGraph (naturalSide a)) s i i = false := by
+      intro i _
+      simp [edits,cutGraph]
+    intro i hi j hj
+    have eq := zero_edges sym diag zero i hi j hj
+    exact Eq.symm (by simpa [edits] using eq)
+  · rw [core_size] at large
+    omega
+
+theorem aligned_degree (a b : Nat) (s : Nat → Bool) (h : agreesCore a b s) :
+    degree (edits (subdivided a) s) (core a b) 0 =
+      1 + (if s 0 = s 1 then b else a) := by
+  have row (i : Nat) (hi : i ∈ core a b) :
+      s i = (if naturalSide a i then s 1 else !(s 1)) := by
+    have eq := h 1 (by simp [core]) i hi
+    rw [cutGraph,cutGraph,show naturalSide a 1 = true by rfl] at eq
+    cases t : naturalSide a i <;> cases u : s 1 <;> cases w : s i <;> simp_all
+  have left := uniform_degree (edits (subdivided a) s) (leftBlock a) 0 (s 0 != s 1) (by
+    intro i hi
+    have eq := row i (by simp [core,hi])
+    simp [edits,subdivided,cutGraph,eq,naturalSide,left_class hi,
+      show cycleClass a 0 = 0 by rfl,pentagon])
+  have right := uniform_degree (edits (subdivided a) s) (rightBlock a b) 0 (s 0 != !(s 1)) (by
+    intro i hi
+    have eq := row i (by simp [core,hi])
+    simp [edits,subdivided,cutGraph,eq,naturalSide,right_class hi,
+      show cycleClass a 0 = 0 by rfl,pentagon])
+  have two : s 2 = !(s 1) := row 2 (by simp [core])
+  have sum : degree (edits (subdivided a) s) (leftBlock a ++ rightBlock a b) 0 =
+      degree (edits (subdivided a) s) (leftBlock a) 0 +
+      degree (edits (subdivided a) s) (rightBlock a b) 0 := by
+    simp [degree,List.filter_append]
+  rw [core,degree_cons,degree_cons,sum,left,right]
+  simp only [edits,cutGraph,show subdivided a 0 1 = true by rfl,
+    show subdivided a 0 2 = true by rfl,two]
+  cases s 0 <;> cases s 1 <;> simp [leftBlock,rightBlock] <;> omega
+
+theorem aligned_cost (a b : Nat) (s : Nat → Bool) (h : agreesCore a b s) :
+    edges (edits (subdivided a) s) (List.range (3+a+b)) =
+      (if s 0 = s 1 then b else a) + 2 := by
+  have eq : edges (edits (subdivided a) s) (core a b) = 1 := by
+    rw [← natural_core_cost a b]
+    apply edges_congr
+    intro i hi j hj
+    rw [edits,edits,h i hi j hj]
+  rw [block_range]
+  change edges _ (0 :: core a b) = _
+  rw [edges,eq,aligned_degree a b s h]
+  omega
+
+def cheaperSide (a b i : Nat) : Bool :=
+  if i = 0 then decide (b ≤ a) else naturalSide a i
+
+theorem cheaper_agrees (a b : Nat) : agreesCore a b (cheaperSide a b) := by
+  have same (i : Nat) (hi : i ∈ core a b) : cheaperSide a b i = naturalSide a i := by
+    have ne : i ≠ 0 := by
+      simp only [core,List.mem_cons,List.mem_append] at hi
+      rcases hi with h | h | h | h
+      · omega
+      · omega
+      · have := left_limits h; omega
+      · have := right_limits h; omega
+    simp [cheaperSide,ne]
+  intro i hi j hj
+  rw [cutGraph,cutGraph,same i hi,same j hj]
+
+theorem cheaper_cost (a b : Nat) :
+    edges (edits (subdivided a) (cheaperSide a b)) (List.range (3+a+b)) = min a b + 2 := by
+  rw [aligned_cost _ _ _ (cheaper_agrees a b)]
+  change (if decide (b ≤ a) = true then b else a) + 2 = _
+  simp only [decide_eq_true_eq]
+  split <;> omega
+
+theorem small_core_lower (s : Nat → Bool) :
+    3 ≤ edges (edits (subdivided 1) s) (List.range 5) := by
+  have reg : RegularOn (subdivided 1) (List.range 5) 2 := by
+    intro i hi
+    have lt := List.mem_range.mp hi
+    have cases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 := by omega
+    rcases cases with rfl | rfl | rfl | rfl | rfl <;> decide
+  exact five_regular_tight (subdivided_sym _ _) (subdivided_free _ _) rfl reg s
+
+theorem subdivision_optimal {a b : Nat} (ha : 0 < a) (hb : 0 < b) (s : Nat → Bool) :
+    min a b + 2 ≤ edges (edits (subdivided a) s) (List.range (3+a+b)) := by
+  by_cases h : agreesCore a b s
+  · rw [aligned_cost a b s h]
+    split <;> omega
+  by_cases small : a = 1 ∧ b = 1
+  · obtain ⟨rfl,rfl⟩ := small
+    exact small_core_lower s
+  have lower := different_core_cost a b s h
+  rw [block_range]
+  change _ ≤ edges _ (0 :: core a b)
+  rw [edges]
+  omega
+
+theorem boundary_optimum {k : Nat} (pos : 0 < k) :
+    (∃ s, edges (edits (subdivided k) s) (List.range (2*k+3)) = k+2) ∧
+    ∀ s, k+2 ≤ edges (edits (subdivided k) s) (List.range (2*k+3)) := by
+  rw [show 2*k+3 = 3+k+k by omega]
+  exact ⟨⟨cheaperSide k k,by simpa using cheaper_cost k k⟩,
+    fun s => by simpa using subdivision_optimal pos pos s⟩
+
 end Extremal

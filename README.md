@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Sharp addition-only threshold at every positive deficit | Which other graphs attain the same boundary? |
+| Graphs | Exact minimum edit cost after subdividing one bipartite edge | Which partitions attain this minimum? |
 
 ### A first joint project — certified packing search
 
@@ -565,9 +565,15 @@ Extremal.boundary_family constructs a triangle-free obstruction at n = 2k+3 for 
 
 In the formal labeling, vertex 0 is new and 1 and 2 are the endpoints of the replaced edge. Vertices 0, 1, 3+k, 3, 2 in that order form a five-cycle. Alternating sides around this cycle is impossible, so at least one edge must be deleted. In combination with linear_edit_bound, the least uniform order threshold for completion by additions alone is 2k+4 for each positive k.
 
+### Minimum edits after one subdivision
+
+For positive a and b, start with complete bipartite parts of sizes a+1 and b+1. Subdivide one edge. Extremal.cheaper_cost and Extremal.subdivision_optimal give the exact minimum of min(a,b)+2 edits. Keep the old partition and put the new vertex on a larger side. Restore the original edge, delete the new internal edge and add min(a,b) missing edges from the new vertex.
+
+Two distinct complete cuts on the original a+b+2 vertices disagree on at least a+b+1 pairs. The original vertices lack only one edge of the natural cut, so changing their split costs at least a+b edits. This covers all positive parameters except a=b=1, where the five-cycle argument gives three edits directly. For the balanced boundary family, Extremal.boundary_optimum gives k+2 edits at order 2k+3.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,162 nonblank lines and 978 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,342 nonblank lines and 993 theorem declarations including private lemmas.
 
 ```sh
 lake build
