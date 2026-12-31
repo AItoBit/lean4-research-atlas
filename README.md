@@ -217,9 +217,13 @@ The traversal model counts entries in left operands of list append across the th
 
 With table #[2,3], the row [4,5,9] has claims [drop 0, keep, drop 1]. Cutting after two inputs retains output [5]. Cutting after one retains no output. The theorem rollback_spec identifies the entire checkpoint after a cut. rollback_restore proves that replaying the discarded inputs and claims restores the original output. Computing the size still scans the input lists.
 
+### Exact capacity for unit disks on the integer lattice
+
+Packing.unit_optimum proves that a square of nonnegative integer side s holds exactly floor(s/2)² unit disks at maximum when centers are integral and tangencies are allowed. Pair consecutive allowed coordinates starting at 1. Each resulting tile has squared diameter at most two, while two centers need squared distance at least four. Packing.tile_bound also proves that equality fills every tile. Packing.unitGrid attains equality by choosing both coordinates odd. The result does not extend by this argument to unrestricted real centers.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,605 nonblank lines and 562 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,711 nonblank lines and 574 theorem declarations including private lemmas.
 
 ```sh
 lake build

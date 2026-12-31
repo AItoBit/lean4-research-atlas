@@ -190,4 +190,126 @@ theorem optimal_iff (ps : List Point) :
     check 4 1 ps = true ∧ ps.length = 4 ↔ ps.Perm corners :=
   ⟨fun h => unique_four h.1 h.2, fun p => ⟨reorder p.symm 4 1 four, p.length_eq⟩⟩
 
+def cells (rows : List Nat) (n : Nat) : List (Nat × Nat) :=
+  rows.flatMap fun i => (List.range n).map fun j => (i,j)
+
+theorem cells_mem (rows : List Nat) (n i j : Nat) :
+    (i,j) ∈ cells rows n ↔ i ∈ rows ∧ j < n := by
+  simp [cells]
+
+theorem cells_count (rows : List Nat) (n : Nat) :
+    (cells rows n).length = rows.length * n := by
+  induction rows with
+  | nil => simp [cells]
+  | cons i rows ih =>
+    rw [List.length_cons,Nat.succ_mul]
+    unfold cells at *
+    rw [List.flatMap_cons,List.length_append,ih,List.length_map,List.length_range,Nat.add_comm]
+
+theorem cells_unique {rows : List Nat} (h : rows.Nodup) (n : Nat) :
+    (cells rows n).Nodup := by
+  induction rows with
+  | nil => simp [cells]
+  | cons i rows ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp h
+    change List.Pairwise (· ≠ ·) (((List.range n).map fun j => (i,j)) ++ cells rows n)
+    apply List.pairwise_append.mpr
+    refine ⟨List.pairwise_map.mpr ?_,ih tail,?_⟩
+    · exact (List.nodup_range (n:=n)).imp fun h e => h (congrArg Prod.snd e)
+    · intro a ha b hb eq
+      obtain ⟨j,_,rfl⟩ := List.mem_map.mp ha
+      subst b
+      exact fresh ((cells_mem _ _ _ _).mp hb).1
+
+def tile (p : Point) : Nat × Nat :=
+  ((p.1-1).toNat / 2,(p.2-1).toNat / 2)
+
+theorem tile_distinct {p q : Point} (hp : 1 ≤ p.1 ∧ 1 ≤ p.2)
+    (hq : 1 ≤ q.1 ∧ 1 ≤ q.2) (h : separated 1 p q) : tile p ≠ tile q := by
+  intro eq
+  simp only [tile,Prod.mk.injEq] at eq
+  have x := small_square (p.1-q.1) (by omega)
+  have y := small_square (p.2-q.2) (by omega)
+  change 4 ≤ (p.1-q.1)^2 + (p.2-q.2)^2 at h
+  omega
+
+theorem tile_unique {s : Int} {ps : List Point} (h : valid s 1 ps) :
+    (ps.map tile).Nodup := by
+  apply List.pairwise_map.mpr
+  apply h.2.2.imp_of_mem
+  intro p q hp hq sep
+  have a := h.2.1 p hp
+  have b := h.2.1 q hq
+  simp only [inside,decide_eq_true_eq] at a b
+  exact tile_distinct ⟨a.1,a.2.2.1⟩ ⟨b.1,b.2.2.1⟩ sep
+
+theorem tile_bound {n : Nat} {s : Int} (hs : s ≤ 2*(n:Int)+1)
+    {ps : List Point} (h : check s 1 ps = true) :
+    ps.length < n*n ∨ (ps.map tile).Perm (cells (List.range n) n) := by
+  have sub : ps.map tile ⊆ cells (List.range n) n := by
+    intro a ha
+    obtain ⟨p,hp,rfl⟩ := List.mem_map.mp ha
+    have b := bounded h p hp
+    simp only [inside,decide_eq_true_eq] at b
+    rw [tile,cells_mem,List.mem_range]
+    omega
+  have r := capacity_cases (tile_unique ((check_iff _ _ _).mp h)) _ sub
+  simpa only [List.length_map,cells_count,List.length_range] using r
+
+theorem unit_upper {n : Nat} {s : Int} (hs : s ≤ 2*(n:Int)+1)
+    {ps : List Point} (h : check s 1 ps = true) : ps.length ≤ n*n := by
+  rcases tile_bound hs h with lt | perm
+  · exact Nat.le_of_lt lt
+  · simpa [cells_count] using Nat.le_of_eq perm.length_eq
+
+theorem square_lower (x : Int) (a : Int) (ha : 0 ≤ a)
+    (h : x ≤ -a ∨ a ≤ x) : a*a ≤ x^2 := by
+  simp only [Int.pow_succ,Int.pow_zero,Int.one_mul]
+  rcases h with neg | pos
+  · have le : a ≤ -x := by omega
+    have r := Int.le_trans (Int.mul_le_mul_of_nonneg_left le ha)
+      (Int.mul_le_mul_of_nonneg_right le (by omega))
+    simpa [Int.neg_mul,Int.mul_neg] using r
+  · exact Int.le_trans (Int.mul_le_mul_of_nonneg_left pos ha)
+      (Int.mul_le_mul_of_nonneg_right pos (by omega))
+
+def oddCenter (c : Nat × Nat) : Point :=
+  (2*(c.1:Int)+1,2*(c.2:Int)+1)
+
+theorem odd_separated {a b : Nat × Nat} (h : a ≠ b) :
+    separated 1 (oddCenter a) (oddCenter b) := by
+  let x := (oddCenter a).1 - (oddCenter b).1
+  let y := (oddCenter a).2 - (oddCenter b).2
+  change 4 ≤ x^2 + y^2
+  have hx := square_lower x 0 (by decide) (by omega)
+  have hy := square_lower y 0 (by decide) (by omega)
+  by_cases e : a.1 = b.1
+  · have ne : a.2 ≠ b.2 := fun eq => h (Prod.ext e eq)
+    have r := square_lower y 2 (by decide) (by simp only [y,oddCenter]; omega)
+    omega
+  · have r := square_lower x 2 (by decide) (by simp only [x,oddCenter]; omega)
+    omega
+
+def unitGrid (n : Nat) := (cells (List.range n) n).map oddCenter
+
+theorem grid_count (n : Nat) : (unitGrid n).length = n*n := by
+  simp [unitGrid,cells_count]
+
+theorem grid_fits {n : Nat} {s : Int} (hs : 2*(n:Int) ≤ s) :
+    check s 1 (unitGrid n) = true := by
+  apply (check_iff _ _ _).mpr
+  refine ⟨by decide,?_,List.pairwise_map.mpr ((cells_unique List.nodup_range n).imp odd_separated)⟩
+  intro p hp
+  obtain ⟨⟨i,j⟩,mem,rfl⟩ := List.mem_map.mp hp
+  rw [cells_mem,List.mem_range] at mem
+  simp only [inside,oddCenter,decide_eq_true_eq]
+  omega
+
+theorem unit_optimum (s : Int) (hs : 0 ≤ s) :
+    let n := s.toNat / 2
+    check s 1 (unitGrid n) = true ∧ (unitGrid n).length = n*n ∧
+      ∀ ps, check s 1 ps = true → ps.length ≤ n*n := by
+  dsimp only
+  exact ⟨grid_fits (by omega),grid_count _,fun _ ok => unit_upper (by omega) ok⟩
+
 end Packing
