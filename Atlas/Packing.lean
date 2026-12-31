@@ -6601,4 +6601,111 @@ theorem three_ties_minimum {xs : List PrizeDisk} {d e f : Nat}
     exact seven_needed pd pd (by omega : 0 < e) (a := p) (pair := two) (tri := three)
       ⟨o,eo⟩ ⟨t,et⟩ ⟨r,er⟩ s (by omega) (by omega) (by omega)
 
+def usableDisks (xs : List PrizeDisk) := xs.filter (fun a => inSquare a.1)
+
+def representatives (xs : List PrizeDisk) := topRecords (usableDisks xs)
+
+theorem representatives_sublist (xs : List PrizeDisk) :
+    (representatives xs).Sublist xs :=
+  (top_sublist _).trans List.filter_sublist
+
+theorem representatives_distinct (xs : List PrizeDisk) :
+    ((representatives xs).map diskKey).Nodup := top_unique _
+
+theorem representative_locations (xs : List PrizeDisk) (p : FractionCenter) :
+    reduceCenter p ∈ (representatives xs).map diskKey ↔
+      ∃ a ∈ xs, inSquare a.1 = true ∧ SameLocation a.1 p := by
+  constructor
+  · intro mem
+    obtain ⟨a,ha,eq⟩ := List.mem_map.mp mem
+    obtain ⟨h,ok⟩ := List.mem_filter.mp ((top_sublist (usableDisks xs)).subset ha)
+    exact ⟨a,h,ok,(reduced_key_iff _ _).mp eq⟩
+  · rintro ⟨a,ha,ok,loc⟩
+    obtain ⟨b,hb,eq,_⟩ := top_cover (usableDisks xs) a (List.mem_filter.mpr ⟨ha,ok⟩)
+    exact List.mem_map.mpr ⟨b,hb,eq.trans ((reduced_key_iff _ _).mpr loc)⟩
+
+def MatchesChoices (xs ys : List PrizeDisk) : Prop :=
+  ∀ a ∈ prizeChoices xs, ∃ b ∈ prizeChoices ys, b.length = a.length ∧ prize a ≤ prize b
+
+theorem choices_from_sublist {xs ys : List PrizeDisk} (sub : xs.Sublist ys) :
+    MatchesChoices xs ys := by
+  intro a ha
+  obtain ⟨s,v⟩ := (prize_choices _ _).mp ha
+  exact ⟨a,(prize_choices _ _).mpr ⟨s.trans sub,v⟩,rfl,Nat.le_refl _⟩
+
+theorem representatives_match (xs : List PrizeDisk) :
+    MatchesChoices xs (representatives xs) := by
+  intro a ha
+  obtain ⟨sub,ok⟩ := (prize_choices _ _).mp ha
+  have cov : RewardCover a (representatives xs) := by
+    intro x hx
+    have insideX := ok.1 x.1 (List.mem_map_of_mem hx)
+    exact top_cover (usableDisks xs) x (List.mem_filter.mpr ⟨sub.subset hx,insideX⟩)
+  obtain ⟨b,subset,keys,le⟩ := reward_lift cov
+  have vb := (prize_keys b).mp (by rw [keys]; exact (prize_keys a).mpr ok)
+  obtain ⟨c,sc,perm⟩ := subset_reorder (prize_nodup vb) subset
+  have len := congrArg List.length keys
+  rw [List.length_map,List.length_map] at len
+  exact ⟨c,(prize_choices _ _).mpr ⟨sc,prize_reorder perm.symm vb⟩,
+    perm.length_eq.trans len,by rw [prize_move perm]; exact le⟩
+
+theorem matched_bonus_le {xs ys : List PrizeDisk} (h : MatchesChoices xs ys) (d : Nat) :
+    bonusValue xs d ≤ bonusValue ys d := by
+  obtain ⟨a,sub,ok,_,eq⟩ := bonus_witness xs d
+  obtain ⟨b,hb,len,le⟩ := h a ((prize_choices _ _).mpr ⟨sub,ok⟩)
+  obtain ⟨sb,vb⟩ := (prize_choices _ _).mp hb
+  have bound := bonus_lower sb vb d
+  rw [len] at bound
+  omega
+
+theorem matched_winner {xs ys : List PrizeDisk} (h : MatchesChoices xs ys)
+    (g : MatchesChoices ys xs) {d k : Nat} (win : WinningSize xs d k) :
+    WinningSize ys d k := by
+  obtain ⟨a,ha,rfl,eq⟩ := win
+  obtain ⟨b,hb,len,le⟩ := h a ha
+  have upper := matched_bonus_le g d
+  obtain ⟨sub,ok⟩ := (prize_choices _ _).mp hb
+  have lower := bonus_lower sub ok d
+  rw [len] at lower
+  exact ⟨b,hb,len,by omega⟩
+
+theorem matched_size_tie {xs ys : List PrizeDisk} (h : MatchesChoices xs ys)
+    (g : MatchesChoices ys xs) (d : Nat) : SizeTie xs d ↔ SizeTie ys d := by
+  constructor
+  · rintro ⟨i,j,lt,a,b⟩
+    exact ⟨i,j,lt,matched_winner h g a,matched_winner h g b⟩
+  · rintro ⟨i,j,lt,a,b⟩
+    exact ⟨i,j,lt,matched_winner g h a,matched_winner g h b⟩
+
+theorem representative_ties (xs : List PrizeDisk) (d : Nat) :
+    SizeTie xs d ↔ SizeTie (representatives xs) d :=
+  matched_size_tie (representatives_match xs)
+    (choices_from_sublist (representatives_sublist xs)) d
+
+theorem seven_locations {xs : List PrizeDisk} {d e f : Nat}
+    (pd : 0 < d) (de : d < e) (ef : e < f)
+    (td : SizeTie xs d) (te : SizeTie xs e) (tf : SizeTie xs f) :
+    7 ≤ ((representatives xs).map diskKey).length := by
+  rw [List.length_map]
+  exact three_ties_minimum pd de ef ((representative_ties xs d).mp td)
+    ((representative_ties xs e).mp te) ((representative_ties xs f).mp tf)
+
+theorem seven_locations_sharp {a b c : Nat} (pa : 0 < a) (ab : a < b) (bc : b < c) :
+    let xs := prescribedDisks a b c
+    ((representatives xs).map diskKey).length = 7 ∧
+      ∀ d, SizeTie xs d ↔ d = a ∨ d = b ∨ d = c := by
+  have ties := prescribed_ties pa ab bc
+  have lo := seven_locations pa ab bc ((ties a).mpr (by simp))
+    ((ties b).mpr (by simp)) ((ties c).mpr (by simp))
+  have hi := (representatives_sublist (prescribedDisks a b c)).length_le
+  have len : (prescribedDisks a b c).length = 7 := rfl
+  refine ⟨Nat.le_antisymm ?_ lo,ties⟩
+  rw [List.length_map]
+  exact hi.trans (Nat.le_of_eq len)
+
+theorem duplicate_tally_change :
+    let xs : List PrizeDisk := [(⟨(2,2),2,by decide⟩,7),(⟨(5,5),5,by decide⟩,7)]
+    bonusWinners (countWinners xs) 0 = 2 ∧
+      bonusWinners (countWinners (representatives xs)) 0 = 1 := by decide
+
 end Packing
