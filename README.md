@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Smallest exact integer grid for arbitrary rational centers | Can invalid inputs be rejected without a global grid? |
+| Geometry | Minimal one- or two-entry conflict from a sharp five-entry prefix | Can all minimal conflicts be enumerated without repeated pair tests? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -667,9 +667,17 @@ For a center (a/n,b/n), set g = gcd(n,a,b). Dividing all three entries by g pres
 
 Why must every exact scale d be a multiple of n/g? If both coordinates land on the integer lattice, n divides da and db. It also divides dn, so it divides gcd(dn,da,db) = dg. Cancelling g gives the claim. Conversely, every multiple of n/g works. The theorem `smallest_exact_grid` combines these local requirements by taking their LCM. No packing feasibility hypothesis is needed. The Boolean identity `reduced_eq` proves that simplification also preserves the checker result for rejected lists.
 
+### Diagnosing a rejected packing without a global grid
+
+The prefix of length five is sufficient. When a list is longer, its first five entries already exceed capacity. For shorter lists the prefix contains the entire input. Four entries would miss a duplicate following the four valid corners. This sharpness concerns a decision made from the prefix alone.
+
+The function `diagnose` checks boundaries and compares pairs directly by cross multiplication. Its search space contains at most ten pairs, regardless of the length of the tail. Each arithmetic operation still depends on the bit lengths of the coordinates. A rejection identifies a sublist, so repeated occurrences are preserved.
+
+The function `minimalDiagnosis` trims a conflicting pair if either singleton already fails the boundary test. Every proper sublist of its result passes. This is minimality under deletion, not a claim that the shortest conflict in the whole input was found. For example, an overlapping pair may occur before a later boundary violation.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,830 nonblank lines and 1,127 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,990 nonblank lines and 1,142 theorem declarations including private lemmas.
 
 ```sh
 lake build
