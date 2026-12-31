@@ -10175,4 +10175,108 @@ theorem cross_cancellation :
     (exactMean (twoClasses 2 3 2 2)).2 = 5 ∧
     (exactMean (twoClasses 2 3 5 1)).2 = 1 := by decide
 
+def classPeriod (m n r : Nat) := (lowestTerms r (pairDen m n)).2
+
+theorem pairDen_positive (m n : Nat) (hm : 0 < m) (hn : 0 < n) :
+    0 < pairDen m n := by
+  rw [← two_denominator m n hm hn]
+  have pos : ∀ a ∈ [m,n], 0 < a := by simp [hm,hn]
+  exact lowest_positive _ _ (reduced_fraction _ pos).1
+
+theorem period_positive (m n r : Nat) (hm : 0 < m) (hn : 0 < n) :
+    0 < classPeriod m n r :=
+  lowest_positive r _ (pairDen_positive m n hm hn)
+
+theorem class_period_iff (m n r s : Nat) (hm : 0 < m) (hn : 0 < n) :
+    (exactMean (twoClasses m n r s)).2 = 1 ↔ classPeriod m n r ∣ s := by
+  rw [class_integrality m n r s hm hn]
+  let q := pairDen m n
+  constructor
+  · rintro ⟨p,hp⟩
+    exact lowest_divides r q p s (pairDen_positive m n hm hn)
+      (by rw [Nat.mul_comm p,← hp])
+  · rintro ⟨k,hk⟩
+    have e := (lowest_multiples r q ((lowestTerms r q).1*k) s
+      (pairDen_positive m n hm hn)).mpr ⟨k,rfl,hk⟩
+    exact ⟨_,e.symm.trans (Nat.mul_comm _ _)⟩
+
+theorem smallest_second_class (m n r : Nat) (hm : 0 < m) (hn : 0 < n) :
+    let p := classPeriod m n r
+    0 < p ∧ (exactMean (twoClasses m n r p)).2 = 1 ∧
+      ∀ s, 0 < s → (exactMean (twoClasses m n r s)).2 = 1 → p ≤ s := by
+  exact ⟨period_positive m n r hm hn,(class_period_iff _ _ _ _ hm hn).mpr (Nat.dvd_refl _),
+    fun s hs h => Nat.le_of_dvd hs ((class_period_iff _ _ _ _ hm hn).mp h)⟩
+
+theorem all_class_periods (m n r t : Nat) (hm : 0 < m) (hn : 0 < n) :
+    (∀ s, (exactMean (twoClasses m n r (s+t))).2 = 1 ↔
+      (exactMean (twoClasses m n r s)).2 = 1) ↔ classPeriod m n r ∣ t := by
+  simp only [class_period_iff m n r _ hm hn]
+  constructor
+  · intro h
+    simpa using (h 0).mpr (Nat.dvd_zero _)
+  · intro ht s
+    exact (Nat.dvd_add_iff_left ht).symm
+
+def topUp (p s : Nat) := if s % p = 0 then 0 else p - s % p
+
+theorem topUp_bound (p s : Nat) (hp : 0 < p) : topUp p s < p := by
+  unfold topUp
+  split <;> omega
+
+theorem topUp_multiple (p s : Nat) (hp : 0 < p) : p ∣ s + topUp p s := by
+  unfold topUp
+  split
+  · rename_i h
+    simpa using Nat.dvd_of_mod_eq_zero h
+  · refine ⟨s / p + 1,?_⟩
+    have e := Nat.mod_add_div s p
+    have b := Nat.mod_lt s hp
+    rw [Nat.mul_succ]
+    omega
+
+theorem topUp_least (p s t : Nat) (hp : 0 < p) (h : p ∣ s+t) :
+    topUp p s ≤ t := by
+  obtain ⟨k,hk⟩ := h
+  obtain ⟨l,hl⟩ := topUp_multiple p s hp
+  have b := topUp_bound p s hp
+  by_cases le : l ≤ k
+  · have cmp := Nat.mul_le_mul_left p le
+    omega
+  · have cmp := Nat.mul_le_mul_left p (show k+1 ≤ l by omega)
+    rw [Nat.mul_succ] at cmp
+    omega
+
+def addCenters (m n r s : Nat) := topUp (classPeriod m n r) s
+
+theorem addCenters_spec (m n r s : Nat) (hm : 0 < m) (hn : 0 < n) :
+    let t := addCenters m n r s
+    t < classPeriod m n r ∧ (exactMean (twoClasses m n r (s+t))).2 = 1 ∧
+      ∀ u, (exactMean (twoClasses m n r (s+u))).2 = 1 → t ≤ u := by
+  have hp := period_positive m n r hm hn
+  exact ⟨topUp_bound _ _ hp,(class_period_iff _ _ _ _ hm hn).mpr (topUp_multiple _ _ hp),
+    fun u hu => topUp_least _ _ _ hp ((class_period_iff _ _ _ _ hm hn).mp hu)⟩
+
+theorem all_additions (m n r s u : Nat) (hm : 0 < m) (hn : 0 < n) :
+    (exactMean (twoClasses m n r (s+u))).2 = 1 ↔
+      ∃ k, u = addCenters m n r s + classPeriod m n r * k := by
+  have hp := period_positive m n r hm hn
+  have hit := topUp_multiple _ s hp
+  change classPeriod m n r ∣ s + addCenters m n r s at hit
+  rw [class_period_iff _ _ _ _ hm hn]
+  constructor
+  · intro h
+    have le : addCenters m n r s ≤ u := topUp_least _ _ _ hp h
+    have diff : classPeriod m n r ∣ u - addCenters m n r s := by
+      apply (Nat.dvd_add_iff_left hit).mpr
+      rwa [show u - addCenters m n r s + (s + addCenters m n r s) = s+u by omega]
+    obtain ⟨k,hk⟩ := diff
+    exact ⟨k,by omega⟩
+  · rintro ⟨k,rfl⟩
+    rw [← Nat.add_assoc]
+    exact Nat.dvd_add hit (Nat.dvd_mul_right _ _)
+
+theorem class_schedule_example :
+    classPeriod 2 3 2 = 5 ∧ addCenters 2 3 2 7 = 3 ∧ addCenters 2 3 2 10 = 0 ∧
+    classPeriod 2 3 5 = 1 := by decide
+
 end Packing
