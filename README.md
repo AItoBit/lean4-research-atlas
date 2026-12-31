@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Exact roots agree with the prime-exponent test and the exponent gcd gives the largest order | Can the largest order be recovered without factoring? |
+| Primes | A descending root search computes maximal power order without factoring the input | How many bisection steps suffice for each root test? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -65,9 +65,15 @@ For positive k, perfect_power_iff says that n is a kth power exactly when k divi
 
 For n greater than one, maximalOrder_spec identifies the greatest admissible k as the gcd of the prime exponents. The resulting base cannot itself be a higher power by primitive_base. For 4096 the maximal order is 12, whereas the cube root is 16. Zero and one allow every positive order, so the computed gcd of the empty list is zero and does not represent a maximum. The root specifications exclude exponent zero.
 
+### Maximal powers without factoring the input
+
+For n above one, decompose tests exponents downwards from floor(log2 n). A base at least two rules out any larger exponent. The theorem decomposition_spec proves that the pair returned gives the maximal order and its unique base. For 46656 the answer is (6, 6). For zero and one it returns none. The theorem maximalOrder_pow proves that raising n to the kth power multiplies its maximal order by k for positive k.
+
+To decide whether a number above one has order one, primitiveCheck tests just prime exponents within the same bound. Every larger order has a prime divisor, which itself gives a valid root order.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,101 nonblank lines and 223 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,248 nonblank lines and 233 theorem declarations including private lemmas.
 
 ```sh
 lake build

@@ -931,5 +931,165 @@ theorem primitive_base (hn : 1 < n) {r : Nat} (eq : r^(maximalOrder n) = n)
     (show j * maximalOrder n ≤ 1 * maximalOrder n by simpa using bound) pos
   omega
 
+theorem base_gt_one {r : Nat} (hn : 1 < n) (eq : r^k = n) : 1 < r := by
+  by_cases le : r ≤ 1
+  · have bound := Nat.pow_le_pow_left le k
+    rw [eq,Nat.one_pow] at bound
+    omega
+  · omega
+
+theorem order_bound (hn : 1 < n) {r : Nat} (eq : r^k = n) : k ≤ n.log2 := by
+  apply (Nat.le_log2 (by omega : n ≠ 0)).mpr
+  have bound := Nat.pow_le_pow_left (base_gt_one hn eq : 2 ≤ r) k
+  exact eq ▸ bound
+
+theorem maximalOrder_bound (hn : 1 < n) : maximalOrder n ≤ n.log2 := by
+  obtain ⟨_,eq⟩ := (maximalOrder_spec hn).1
+  exact order_bound hn eq
+
+def scanRoots (n : Nat) : Nat → Option (Nat × Nat)
+  | 0 => none
+  | k+1 =>
+    match exactRoot n (k+1) with
+    | some r => some (r,k+1)
+    | none => scanRoots n k
+
+theorem scan_sound {limit r : Nat} (h : scanRoots n limit = some (r,k)) :
+    0 < k ∧ k ≤ limit ∧ r^k = n ∧
+    ∀ j t : Nat, k < j → j ≤ limit → t^j ≠ n := by
+  induction limit with
+  | zero => contradiction
+  | succ m ih =>
+    rw [scanRoots] at h
+    cases eq : exactRoot n (m+1) with
+    | some x =>
+      simp only [eq,Option.some.injEq,Prod.mk.injEq] at h
+      obtain ⟨rfl,rfl⟩ := h
+      exact ⟨by omega,by omega,(exactRoot_some n x (by omega)).mp eq,
+        fun j t lt le => by omega⟩
+    | none =>
+      rw [eq] at h
+      obtain ⟨pos,le,power,above⟩ := ih h
+      refine ⟨pos,by omega,power,?_⟩
+      intro j t lt bound
+      by_cases last : j = m+1
+      · subst j
+        exact fun e => (exactRoot_none n (by omega)).mp eq ⟨t,e⟩
+      · exact above j t lt (by omega)
+
+theorem scan_exists (n limit : Nat) (pos : 0 < limit) :
+    ∃ r j, scanRoots n limit = some (r,j) := by
+  induction limit with
+  | zero => omega
+  | succ m ih =>
+    rw [scanRoots]
+    cases eq : exactRoot n (m+1) with
+    | some r => exact ⟨r,m+1,rfl⟩
+    | none =>
+      by_cases zero : m = 0
+      · subst m
+        exact False.elim ((exactRoot_none n (by decide)).mp eq ⟨n,Nat.pow_one n⟩)
+      · exact ih (by omega)
+
+def decompose (n : Nat) : Option (Nat × Nat) := scanRoots n n.log2
+
+theorem decomposition_spec {r : Nat} (hn : 1 < n) :
+    decompose n = some (r,k) ↔ k = maximalOrder n ∧ r^k = n := by
+  have result : ∀ a b, decompose n = some (a,b) → b = maximalOrder n ∧ a^b = n := by
+    intro a b h
+    obtain ⟨pos,_,pow,above⟩ := scan_sound h
+    have le := (maximalOrder_spec hn).2 b pos ⟨a,pow⟩
+    obtain ⟨t,eq⟩ := (maximalOrder_spec hn).1
+    have neg : ¬ b < maximalOrder n :=
+      fun lt => above _ t lt (maximalOrder_bound hn) eq
+    exact ⟨by omega,pow⟩
+  refine ⟨result r k,?_⟩
+  rintro ⟨rfl,eq⟩
+  have positive := maximalOrder_pos hn
+  have bound := maximalOrder_bound hn
+  obtain ⟨a,b,h⟩ := scan_exists n n.log2 (by omega)
+  obtain ⟨ord,pow⟩ := result a b h
+  subst b
+  have same := congrArg (fun x => floorRoot x (maximalOrder n)) (pow.trans eq.symm)
+  simp only [floorRoot_pow _ positive] at same
+  exact same ▸ h
+
+theorem decomposition_none (n : Nat) : decompose n = none ↔ n ≤ 1 := by
+  constructor
+  · intro h
+    by_cases small : n ≤ 1
+    · exact small
+    · obtain ⟨r,eq⟩ := (maximalOrder_spec (by omega : 1 < n)).1
+      have some := (decomposition_spec (by omega : 1 < n)).mpr ⟨rfl,eq⟩
+      rw [h] at some
+      contradiction
+  · intro le
+    unfold decompose
+    rw [Nat.log2,if_neg (by omega)]
+    rfl
+
+theorem maximalOrder_pow (hn : 1 < n) (hk : 0 < k) :
+    maximalOrder (n^k) = k * maximalOrder n := by
+  have large : 1 < n^k := by
+    have le := Nat.pow_le_pow_right (by omega : 0 < n) hk
+    rw [Nat.pow_one] at le
+    omega
+  have pos := maximalOrder_pos hn
+  obtain ⟨r,eq⟩ := (maximalOrder_spec hn).1
+  have root : r^(k * maximalOrder n) = n^k := by
+    rw [Nat.mul_comm,Nat.pow_mul,eq]
+  have lower := (maximalOrder_spec large).2 _ (Nat.mul_pos hk pos) ⟨r,root⟩
+  have div := (order_iff (n^k) hk).mpr ⟨n,rfl⟩
+  obtain ⟨d,hd⟩ := div
+  have positive := maximalOrder_pos large
+  rw [hd] at positive
+  have dp := Nat.pos_of_mul_pos_left positive
+  obtain ⟨t,pow⟩ := (maximalOrder_spec large).1
+  rw [hd,Nat.mul_comm k d,Nat.pow_mul] at pow
+  have same := congrArg (fun x => floorRoot x k) pow
+  simp only [floorRoot_pow _ hk] at same
+  have le := (maximalOrder_spec hn).2 d dp ⟨t,same⟩
+  exact Nat.le_antisymm (by rw [hd]; exact Nat.mul_le_mul_left k le) lower
+
+theorem primitive_iff (hn : 1 < n) :
+    maximalOrder n = 1 ↔ ∀ p, prime p = true → exactRoot n p = none := by
+  constructor
+  · intro order p hp
+    have lo := ((prime_iff p).mp hp).1
+    apply (exactRoot_none n (by omega : 0 < p)).mpr
+    intro ex
+    have le := (maximalOrder_spec hn).2 p (by omega) ex
+    omega
+  · intro none
+    have pos := maximalOrder_pos hn
+    by_cases one : maximalOrder n = 1
+    · exact one
+    · obtain ⟨p,hp,dv⟩ := prime_divisor (by omega : 2 ≤ maximalOrder n)
+      have lo := ((prime_iff p).mp hp).1
+      have pp : 0 < p := by omega
+      exact False.elim ((exactRoot_none n pp).mp (none p hp) ((order_iff n pp).mp dv))
+
+def primitiveCheck (n : Nat) : Bool :=
+  (List.range (n.log2+1)).all (fun p => !fastPrime p || (exactRoot n p).isNone)
+
+theorem primitiveCheck_correct (hn : 1 < n) :
+    primitiveCheck n = true ↔ maximalOrder n = 1 := by
+  rw [primitive_iff hn]
+  simp only [primitiveCheck,List.all_eq_true,List.mem_range,Bool.or_eq_true,
+    Bool.not_eq_true',fast_correct,Option.isNone_iff_eq_none]
+  constructor
+  · intro pass p hp
+    by_cases small : p < n.log2+1
+    · exact (pass p small).resolve_left (by simp [hp])
+    · have lo := ((prime_iff p).mp hp).1
+      apply (exactRoot_none n (by omega : 0 < p)).mpr
+      rintro ⟨r,eq⟩
+      have le := order_bound hn eq
+      omega
+  · intro all p _
+    cases h : prime p with
+    | false => exact Or.inl rfl
+    | true => exact Or.inr (all p h)
+
 end PerfectPowers
 end Primes
