@@ -2457,4 +2457,192 @@ theorem segmentedBatch_correct (width : Nat) (xs : List Nat) :
   rw [partitionPlan_eq,chunk_sum]
   exact sieveBatch_correct xs
 
+def selectBlock (ps : List Nat) (start : Nat) : List Nat → Nat → Option Nat
+  | [], _ => none
+  | len :: rest, i =>
+    let part := segment ps start len
+    if i < part.length then part[i]?
+    else selectBlock ps (start+len) rest (i-part.length)
+
+theorem selectBlock_eq (ps : List Nat) (start : Nat) (sizes : List Nat) (i : Nat) :
+    selectBlock ps start sizes i = (blocks ps start sizes)[i]? := by
+  induction sizes generalizing start i with
+  | nil => simp [selectBlock,blocks]
+  | cons len rest ih =>
+    rw [selectBlock,blocks]
+    split
+    next lt => exact (List.getElem?_append_left lt).symm
+    next ge => rw [List.getElem?_append_right (by omega),ih]
+
+def selectPrime (sizes : List Nat) (i : Nat) :=
+  selectBlock (basePrimes (sizes.sum+1)) 2 sizes i
+
+theorem selectPrime_eq (sizes : List Nat) (i : Nat) :
+    selectPrime sizes i = (sievedPlan sizes.sum)[i]? := by
+  rw [selectPrime,selectBlock_eq,← partitionPlan_eq]
+  rfl
+
+theorem primes_prefix (len : Nat) :
+    sievedPlan len = (List.range (len+2)).filter prime := by
+  rw [sievedPlan,sieve_correct _ (initial_candidates len),Nat.add_comm len,
+      List.range_eq_range',← List.range'_append,List.filter_append]
+  have empty : (List.range' 0 2).filter prime = [] := by decide
+  rw [empty,List.nil_append]
+
+theorem selectPrime_none (sizes : List Nat) (i : Nat) :
+    selectPrime sizes i = none ↔ primeBelow (sizes.sum+2) ≤ i := by
+  rw [selectPrime_eq,primes_prefix,List.getElem?_eq_none_iff]
+  rfl
+
+theorem primeBelow_mono {a b : Nat} (le : a ≤ b) : primeBelow a ≤ primeBelow b := by
+  obtain ⟨k,rfl⟩ := Nat.exists_eq_add_of_le le
+  unfold primeBelow
+  rw [List.range_add,List.filter_append,List.length_append]
+  omega
+
+theorem primeBelow_succ (n : Nat) :
+    primeBelow (n+1) = primeBelow n + (prime n).toNat := by
+  rw [← prefix_primes,prefixWeight,prefix_primes]
+  rfl
+
+theorem primeBelow_strict {p q : Nat} (hp : prime p = true) (lt : p < q) :
+    primeBelow p < primeBelow q := by
+  have bound := primeBelow_mono (a := p+1) (b := q) lt
+  rw [primeBelow_succ,hp] at bound
+  exact bound
+
+theorem prefix_rank (b i p : Nat) :
+    ((List.range b).filter prime)[i]? = some p ↔
+      prime p = true ∧ p < b ∧ primeBelow p = i := by
+  induction b with
+  | zero => simp
+  | succ b ih =>
+    rw [List.range_succ,List.filter_append]
+    by_cases small : i < primeBelow b
+    · rw [List.getElem?_append_left small,ih]
+      constructor
+      · rintro ⟨hp,lt,rank⟩
+        exact ⟨hp,by omega,rank⟩
+      · rintro ⟨hp,lt,rank⟩
+        have ne : p ≠ b := by intro eq; subst p; omega
+        exact ⟨hp,by omega,rank⟩
+    · rw [List.getElem?_append_right (by exact Nat.le_of_not_gt small)]
+      change ([b].filter prime)[i - primeBelow b]? = some p ↔ _
+      constructor
+      · intro h
+        have mem := List.mem_filter.mp (List.mem_of_getElem? h)
+        have eq : p = b := by simpa using mem.1
+        subst p
+        rw [List.filter_eq_self.mpr (by simpa using mem.2)] at h
+        obtain ⟨lt,_⟩ := List.getElem?_eq_some_iff.mp h
+        simp only [List.length_singleton] at lt
+        exact ⟨mem.2,by omega,by omega⟩
+      · rintro ⟨hp,lt,rank⟩
+        have eq : p = b := by
+          by_cases h : p < b
+          · have := primeBelow_strict hp h
+            omega
+          · omega
+        subst p
+        simp [hp,rank]
+
+theorem selectPrime_some (sizes : List Nat) (i p : Nat) :
+    selectPrime sizes i = some p ↔
+      prime p = true ∧ p ≤ sizes.sum+1 ∧ primeBelow p = i := by
+  rw [selectPrime_eq,primes_prefix,prefix_rank]
+  simp only [Nat.lt_succ_iff]
+
+theorem rank_unique {p q : Nat} (hp : prime p = true) (hq : prime q = true)
+    (eq : primeBelow p = primeBelow q) : p = q := by
+  rcases Nat.lt_trichotomy p q with lt | same | gt
+  · have := primeBelow_strict hp lt
+    omega
+  · exact same
+  · have := primeBelow_strict hq gt
+    omega
+
+theorem rank_unbounded (i : Nat) : ∃ bound, i < primeBelow bound := by
+  induction i with
+  | zero => exact ⟨3,by decide⟩
+  | succ i ih =>
+    obtain ⟨b,lt⟩ := ih
+    obtain ⟨p,bp,hp⟩ := arbitrarily_large b
+    have le := primeBelow_mono (Nat.le_of_lt bp)
+    have more := primeBelow_strict hp (Nat.lt_succ_self p)
+    exact ⟨p.succ,by omega⟩
+
+noncomputable def rankBound (i : Nat) := Classical.choose (rank_unbounded i)
+
+theorem failed_prefix_short {sizes : List Nat} {i : Nat}
+    (miss : selectPrime sizes i = none) : sizes.sum+2 < rankBound i := by
+  have high : i < primeBelow (rankBound i) := Classical.choose_spec (rank_unbounded i)
+  have low := (selectPrime_none sizes i).mp miss
+  by_cases le : rankBound i ≤ sizes.sum+2
+  · have := primeBelow_mono le
+    omega
+  · omega
+
+def growSearch (width i len : Nat) : Nat :=
+  match _h : selectPrime (chunkSizes width len) i with
+  | some p => p
+  | none => growSearch width i (2*len+1)
+termination_by rankBound i - len
+decreasing_by
+  have lt := failed_prefix_short _h
+  rw [chunk_sum] at lt
+  omega
+
+theorem growSearch_spec (width i len : Nat) :
+    prime (growSearch width i len) = true ∧ primeBelow (growSearch width i len) = i := by
+  rw [growSearch]
+  split
+  next p h =>
+    obtain ⟨hp,_,eq⟩ := (selectPrime_some _ _ _).mp h
+    exact ⟨hp,eq⟩
+  next h => exact growSearch_spec width i (2*len+1)
+termination_by rankBound i - len
+decreasing_by
+  rename_i miss
+  have lt := failed_prefix_short miss
+  rw [chunk_sum] at lt
+  omega
+
+def nthPrime (i : Nat) := growSearch 128 i 1
+
+theorem nthPrime_spec (i : Nat) : prime (nthPrime i) = true ∧ primeBelow (nthPrime i) = i :=
+  growSearch_spec _ _ _
+
+theorem growSearch_independent (width i len : Nat) : growSearch width i len = nthPrime i := by
+  obtain ⟨hp,eq⟩ := growSearch_spec width i len
+  obtain ⟨hq,rank⟩ := nthPrime_spec i
+  exact rank_unique hp hq (eq.trans rank.symm)
+
+theorem nthPrime_strict (i j : Nat) (lt : i < j) : nthPrime i < nthPrime j := by
+  have a := (nthPrime_spec i).2
+  have b := (nthPrime_spec j).2
+  by_cases le : nthPrime j ≤ nthPrime i
+  · have := primeBelow_mono le
+    omega
+  · omega
+
+theorem nthPrime_inverse {p : Nat} (hp : prime p = true) : nthPrime (primeBelow p) = p := by
+  obtain ⟨primeAt,eq⟩ := nthPrime_spec (primeBelow p)
+  exact rank_unique primeAt hp eq
+
+theorem nthPrime_consecutive (i : Nat) :
+    consecutive (nthPrime i) (nthPrime (i+1)) = true := by
+  obtain ⟨hp,a⟩ := nthPrime_spec i
+  obtain ⟨hq,b⟩ := nthPrime_spec (i+1)
+  apply (gap_iff _ _).mpr
+  refine ⟨hp,hq,nthPrime_strict _ _ (by omega),?_⟩
+  intro x lo hi
+  have two := ((prime_iff _).mp hp).1
+  apply (composite_iff (by omega : 2 ≤ x)).mp
+  cases h : prime x with
+  | false => rfl
+  | true =>
+    have left := primeBelow_strict hp lo
+    have right := primeBelow_strict h hi
+    omega
+
 end Primes
