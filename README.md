@@ -408,9 +408,15 @@ For the next example choose one point per row with pairwise distance at least tw
 
 The unique selection in A is (0,0), (0,2), (2,1). In B every point in row 3 conflicts with both points in row 1. Packing.joint_incomplete proves that both global and local profiles agree despite the different counts. These abstract lists need not come from the square tiling. Packing.localCheck_exact retains full comparison after the filter.
 
+### Eliminating unsupported choices
+
+A candidate needs a compatible partner in every other list. Packing.support_head proves that removing unsupported candidates preserves the count. A pass uses earlier deletions as it reviews later lists. Every changing pass strictly reduces the number of point occurrences. Packing.stabilize_count and Packing.stabilize_fixed certify iteration to a fixed point.
+
+One pass on tripleA leaves just (0,0), (0,2) and (2,1). On tripleB the first list has no support in the third, and all lists become empty. The converse fails for three copies of [(0,0),(2,0)]. Each option has a partner in both other lists, but the two partners must coincide. Packing.local_support_insufficient proves this fixed point has zero solutions. Packing.supportedRun therefore finishes with the exact domain solver.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,363 nonblank lines and 783 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,490 nonblank lines and 800 theorem declarations including private lemmas.
 
 ```sh
 lake build

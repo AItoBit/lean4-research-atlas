@@ -2259,4 +2259,154 @@ theorem joint_incomplete :
   rw [tripleA_count,tripleB_count] at eq
   contradiction
 
+def supported (rest : Domains) (p : Point) :=
+  rest.all fun xs => xs.any fun q => decide ((2*1:Int)^2 ≤ sqDist q p)
+
+theorem supported_spec (rest : Domains) (p : Point) :
+    supported rest p = true ↔ ∀ xs ∈ rest, ∃ q ∈ xs, separated 1 q p := by
+  simp only [supported,List.all_eq_true,List.any_eq_true,decide_eq_true_eq,separated]
+
+theorem unsupported_empty {rest : Domains} {p : Point} (h : supported rest p ≠ true) :
+    [] ∈ restrictAfter p rest := by
+  apply Classical.byContradiction
+  intro absent
+  apply h
+  rw [supported_spec]
+  intro xs hx
+  apply Classical.byContradiction
+  intro bad
+  apply absent
+  refine List.mem_map.mpr ⟨xs,hx,List.filter_eq_nil_iff.mpr ?_⟩
+  intro q hq sep
+  have ok := of_decide_eq_true sep
+  exact bad ⟨q,hq,ok⟩
+
+theorem support_head (xs : List Point) (rest : Domains) :
+    domainCount (xs.filter (supported rest) :: rest) = domainCount (xs :: rest) := by
+  rw [domainCount,domainCount,weight_filter]
+  apply weight_congr
+  intro p _
+  split
+  · rfl
+  · next h => exact (domain_dead _ (unsupported_empty h)).symm
+
+def reviewRows : Domains → Domains → Domains
+  | [], done => done
+  | xs :: todo, done =>
+    let kept := xs.filter (supported (todo ++ done))
+    reviewRows todo (done ++ [kept])
+
+theorem review_count (todo done : Domains) :
+    domainCount (reviewRows todo done) = domainCount (todo ++ done) := by
+  induction todo generalizing done with
+  | nil => rfl
+  | cons xs todo ih =>
+    rw [reviewRows,ih,← List.append_assoc,List.cons_append]
+    exact (domain_permutation (List.perm_append_comm (l₁:=todo ++ done)
+      (l₂:=[xs.filter (supported (todo ++ done))]))).trans (support_head _ _)
+
+theorem review_mass (todo done : Domains) :
+    (reviewRows todo done).flatten.length ≤ todo.flatten.length + done.flatten.length := by
+  induction todo generalizing done with
+  | nil => simp [reviewRows]
+  | cons xs todo ih =>
+    let kept := xs.filter (supported (todo ++ done))
+    have h := ih (done ++ [kept])
+    have le : kept.length ≤ xs.length := List.length_filter_le _ _
+    simp only [List.flatten_append,List.flatten_cons,List.flatten_nil,List.append_nil,
+      List.length_append] at h
+    change (reviewRows todo (done ++ [kept])).flatten.length ≤ _
+    rw [List.flatten_cons,List.length_append]
+    omega
+
+theorem review_unchanged (todo done : Domains)
+    (eq : (reviewRows todo done).flatten.length = todo.flatten.length + done.flatten.length) :
+    reviewRows todo done = done ++ todo := by
+  induction todo generalizing done with
+  | nil => simp [reviewRows]
+  | cons xs todo ih =>
+    let kept := xs.filter (supported (todo ++ done))
+    have h := review_mass todo (done ++ [kept])
+    have le : kept.length ≤ xs.length := List.length_filter_le _ _
+    change (reviewRows todo (done ++ [kept])).flatten.length = _ at eq
+    rw [List.flatten_cons,List.length_append] at eq
+    have size : (done ++ [kept]).flatten.length = done.flatten.length + kept.length := by
+      simp [List.flatten_append]
+    rw [size] at h
+    have len : kept.length = xs.length := by omega
+    have same : kept = xs := List.filter_sublist.eq_of_length len
+    change reviewRows todo (done ++ [kept]) = _
+    rw [ih _ (by rw [size]; omega),same,List.append_assoc]
+    rfl
+
+def supportPass (ds : Domains) := reviewRows ds []
+
+theorem pass_count (ds : Domains) : domainCount (supportPass ds) = domainCount ds := by
+  simpa [supportPass] using review_count ds []
+
+theorem pass_decrease (ds : Domains) (h : supportPass ds ≠ ds) :
+    (supportPass ds).flatten.length < ds.flatten.length := by
+  have le : (supportPass ds).flatten.length ≤ ds.flatten.length := by
+    simpa [supportPass] using review_mass ds []
+  apply Nat.lt_of_le_of_ne le
+  intro eq
+  apply h
+  exact review_unchanged ds [] (by simpa [supportPass] using eq)
+
+def stabilize (ds : Domains) : Domains :=
+  if _h : supportPass ds = ds then ds else stabilize (supportPass ds)
+termination_by ds.flatten.length
+decreasing_by exact pass_decrease ds _h
+
+theorem stabilize_count (ds : Domains) :
+    domainCount (stabilize ds) = domainCount ds := by
+  rw [stabilize]
+  split
+  · rfl
+  · rw [stabilize_count (supportPass ds),pass_count]
+termination_by ds.flatten.length
+decreasing_by apply pass_decrease; assumption
+
+theorem stabilize_fixed (ds : Domains) :
+    supportPass (stabilize ds) = stabilize ds := by
+  rw [stabilize]
+  split
+  · assumption
+  · exact stabilize_fixed (supportPass ds)
+termination_by ds.flatten.length
+decreasing_by apply pass_decrease; assumption
+
+theorem stabilize_twice (ds : Domains) : stabilize (stabilize ds) = stabilize ds := by
+  conv => lhs; rw [stabilize]
+  simp [stabilize_fixed]
+
+theorem empty_certificate {ds : Domains} (h : [] ∈ stabilize ds) : domainCount ds = 0 := by
+  rw [← stabilize_count ds]
+  exact domain_dead _ h
+
+theorem tripleB_pass : supportPass tripleB = [[],[],[]] := by decide
+
+theorem tripleA_pass : supportPass tripleA = [[(0,0)],[(0,2)],[(2,1)]] := by decide
+
+def twoSeats : Domains := List.replicate 3 [(0,0),(2,0)]
+
+theorem local_support_insufficient :
+    stabilize twoSeats = twoSeats ∧ [] ∉ twoSeats ∧ domainCount twoSeats = 0 := by
+  have fixed : supportPass twoSeats = twoSeats := by decide
+  refine ⟨?_,by decide,?_⟩
+  · rw [stabilize]
+    simp [fixed]
+  · simp [twoSeats,List.replicate_succ,domainCount,totalWeight,restrictAfter,sqDist]
+
+def supportedRun (ds : Domains) := runDomains (stabilize ds)
+
+theorem supportedRun_correct (ds : Domains) {t : DomainTable} (ht : consistent t) :
+    (supportedRun ds t).1 = domainCount ds ∧ consistent (supportedRun ds t).2 := by
+  obtain ⟨eq,next⟩ := runDomains_correct (stabilize ds) ht
+  exact ⟨eq.trans (stabilize_count ds),next⟩
+
+theorem supported_optima (n : Nat) :
+    (supportedRun (initialDomains n) ∅).1 = (optima n).length :=
+  (supportedRun_correct _ consistent_empty).1.trans (domain_count_eq n)
+
 end Packing
