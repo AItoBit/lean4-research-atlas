@@ -7845,4 +7845,128 @@ theorem cost_endpoints :
     centerCount [a,a,b,a] = 2 ∧ (partitionCenters [a,a,b,a]).2 = 3 ∧
     centerCount [b,b,b,a] = 2 ∧ (partitionCenters [b,b,b,a]).2 = 5 := by decide
 
+def rowLoad : CenterRows → Nat
+  | [] => 0
+  | row::gs => row.length + gs.flatten.length + rowLoad gs
+
+theorem place_load (a : PrizeDisk) (gs : CenterRows) (ok : FilledRows gs) :
+    rowLoad (placeDisk a gs).1 + gs.length =
+      rowLoad gs + (placeDisk a gs).2 + (placeDisk a gs).1.length := by
+  induction gs with
+  | nil => rfl
+  | cons row gs ih =>
+    have rest : FilledRows gs := fun r hr => ok r (List.mem_cons_of_mem _ hr)
+    specialize ih rest
+    cases row with
+    | nil => exact False.elim (ok [] (by simp) rfl)
+    | cons x xs =>
+      have len := (place_perm a gs).length_eq
+      rw [List.length_cons] at len
+      rw [placeDisk]
+      split <;> simp only [rowLoad,List.length_cons] <;> omega
+
+theorem exact_group_cost (xs : List PrizeDisk) :
+    rowLoad (partitionCenters xs).1 = (partitionCenters xs).2 + centerCount xs := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    have step := place_load a _ (partition_filled xs)
+    unfold centerCount at *
+    simp only [partitionCenters]
+    omega
+
+def pairFloor : CenterRows → Nat
+  | [] => 0
+  | row::gs => row.length + totalWeight gs (fun r => min row.length r.length) + pairFloor gs
+
+theorem pairFloor_perm {gs hs : CenterRows} (p : gs.Perm hs) :
+    pairFloor gs = pairFloor hs := by
+  induction p with
+  | nil => rfl
+  | cons x p ih => rw [pairFloor,pairFloor,weight_perm p,ih]
+  | swap x y gs =>
+    simp only [pairFloor,totalWeight,List.foldr_cons]
+    rw [Nat.min_comm x.length y.length]
+    omega
+  | trans p q ih jh => exact ih.trans jh
+
+theorem capped_length (n : Nat) (gs : CenterRows) :
+    totalWeight gs (fun r => min n r.length) ≤ gs.flatten.length := by
+  induction gs with
+  | nil => exact Nat.le_refl _
+  | cons r gs ih =>
+    rw [List.flatten_cons,List.length_append]
+    exact Nat.add_le_add (Nat.min_le_right _ _) ih
+
+theorem pairFloor_lower (gs : CenterRows) : pairFloor gs ≤ rowLoad gs := by
+  induction gs with
+  | nil => exact Nat.le_refl _
+  | cons r gs ih =>
+    exact Nat.add_le_add (Nat.add_le_add_left (capped_length r.length gs) _) ih
+
+def HeavyFirst (gs : CenterRows) :=
+  gs.Pairwise (fun a b => b.length ≤ a.length)
+
+theorem capped_exact (n : Nat) (gs : CenterRows) :
+    totalWeight gs (fun r => min n r.length) = gs.flatten.length ↔
+      ∀ r ∈ gs, r.length ≤ n := by
+  induction gs with
+  | nil => simp [totalWeight]
+  | cons r gs ih =>
+    have bound := capped_length n gs
+    rw [List.flatten_cons,List.length_append]
+    change min n r.length + totalWeight gs (fun t => min n t.length) = _ ↔ _
+    constructor
+    · intro eq
+      have tail := ih.mp (by omega)
+      intro t ht
+      rcases List.mem_cons.mp ht with rfl | m
+      · omega
+      · exact tail t m
+    · intro all
+      have h := all r (by simp)
+      have tail := ih.mpr (fun t ht => all t (List.mem_cons_of_mem _ ht))
+      rw [tail,Nat.min_eq_right h]
+
+theorem load_optimal_iff (gs : CenterRows) : rowLoad gs = pairFloor gs ↔ HeavyFirst gs := by
+  unfold HeavyFirst
+  induction gs with
+  | nil => simp [rowLoad,pairFloor]
+  | cons r gs ih =>
+    rw [List.pairwise_cons,← ih,← capped_exact r.length gs,rowLoad,pairFloor]
+    have b := capped_length r.length gs
+    have t := pairFloor_lower gs
+    omega
+
+def byFrequency (gs : CenterRows) :=
+  gs.mergeSort (fun a b => decide (b.length ≤ a.length))
+
+theorem frequency_perm (gs : CenterRows) : (byFrequency gs).Perm gs :=
+  List.mergeSort_perm _ _
+
+theorem frequency_sorted (gs : CenterRows) : HeavyFirst (byFrequency gs) := by
+  unfold HeavyFirst byFrequency
+  have h : (gs.mergeSort (fun a b => decide (b.length ≤ a.length))).Pairwise
+      (fun a b => decide (b.length ≤ a.length) = true) := by
+    apply List.sorted_mergeSort
+    · intro a b c
+      simp only [decide_eq_true_eq]
+      omega
+    · intro a b
+      simp only [Bool.or_eq_true,decide_eq_true_eq]
+      omega
+  simpa only [decide_eq_true_eq] using h
+
+theorem frequency_minimum (gs : CenterRows) {hs : CenterRows} (p : hs.Perm gs) :
+    rowLoad (byFrequency gs) ≤ rowLoad hs := by
+  rw [(load_optimal_iff _).mpr (frequency_sorted gs),
+    pairFloor_perm ((frequency_perm gs).trans p.symm)]
+  exact pairFloor_lower hs
+
+theorem grouping_optimal_iff (xs : List PrizeDisk) :
+    (partitionCenters xs).2 + centerCount xs = rowLoad (byFrequency (partitionCenters xs).1)
+      ↔ HeavyFirst (partitionCenters xs).1 := by
+  rw [← exact_group_cost,(load_optimal_iff _).mpr (frequency_sorted _),
+    pairFloor_perm (frequency_perm _),load_optimal_iff]
+
 end Packing
