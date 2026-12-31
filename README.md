@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact denominator after uniform replication | Which unequal replication patterns preserve integrality? |
+| Geometry | All integral partners of a fixed frequency | Can a shorter divisor search recover every partner? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -963,9 +963,15 @@ Multiply all positive frequencies by the same positive integer k. Each pair cont
 
 Theorem `replicate_denominator` characterizes every multiple of the new denominator. For an original reduced denominator q, the new denominator divides t exactly when q divides tk. Theorem `replication_formula` gives the new denominator explicitly as q/gcd(k,q). Taking t = 1 gives `replicate_integral`. The theorem `least_integral_multiplier` shows that q itself is the smallest positive replication factor giving an integer mean. The result includes the empty profile.
 
+### Holding one frequency fixed
+
+For two positive frequencies m and n, the only potentially fractional term in the mean is 2mn/(m+n). Adding 2m² to its numerator gives 2m(m+n), so the integrality test is equivalent to asking whether m+n divides 2m². Theorem `partner_criterion` connects this test directly to the reduced denominator returned by Lean.
+
+For m = 6, take the positive divisors of 72 greater than 6 and subtract 6. The result is 2, 3, 6, 12, 18, 30 and 66. Theorems `partner_bound` and `largest_partner` show that the maximum is always 2m²−m. If the second frequency starts at n and only that center is replicated, every successful multiplier k satisfies k ≤ ⌊(2m²−m)/n⌋. The function `integralPartners` scans the full bounded range.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 16,064 nonblank lines and 1,643 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 16,144 nonblank lines and 1,655 theorem declarations including private lemmas.
 
 ```sh
 lake build
