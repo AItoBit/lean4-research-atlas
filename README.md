@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Minimal one- or two-entry conflict from a sharp five-entry prefix | Can all minimal conflicts be enumerated without repeated pair tests? |
+| Geometry | Exact enumeration of deletion-minimal conflicts with positional multiplicity | What is the smallest deletion set that restores feasibility? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -675,9 +675,15 @@ The function `diagnose` checks boundaries and compares pairs directly by cross m
 
 The function `minimalDiagnosis` trims a conflicting pair if either singleton already fails the boundary test. Every proper sublist of its result passes. This is minimality under deletion, not a claim that the shortest conflict in the whole input was found. For example, an overlapping pair may occur before a later boundary violation.
 
+### Reporting every minimal conflict
+
+A singleton is a minimal obstruction exactly when its center is outside the permitted square. A pair is minimal exactly when both centers are inside and the squared distance test fails. Larger obstructions always contain a smaller one by the diagnostic theorem. Theorems `all_sound` and `all_complete` characterize membership in the report. The empty report characterizes feasibility by `all_clear`.
+
+For n positions, `forwardPairs` builds n(n−1)/2 ordered-by-position candidates. Each head is paired only with its tail. The distinct-position theorem and the projection lemma distinguish occurrence counts from value equality. Three copies of the same legal center produce three conflicts even though all three output pairs look alike. The enumerator materializes the pair list, so the five-entry diagnostic remains preferable when one witness is enough.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 10,990 nonblank lines and 1,142 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,117 nonblank lines and 1,153 theorem declarations including private lemmas.
 
 ```sh
 lake build

@@ -4210,4 +4210,146 @@ theorem minimal_clear (ps : List FractionCenter) :
     minimalDiagnosis ps = none ↔ fractionValid ps := by
   rw [minimalDiagnosis,Option.map_eq_none',diagnose,local_clear,five_prefix_iff]
 
+-- Enumerate pairs in input order, including distinct occurrences of equal values.
+def forwardPairs {α : Type} : List α → List (α × α)
+  | [] => []
+  | a::xs => xs.map (fun b => (a,b)) ++ forwardPairs xs
+
+theorem forward_mem {α : Type} (a b : α) (xs : List α) :
+    (a,b) ∈ forwardPairs xs ↔ [a,b].Sublist xs := by
+  induction xs with
+  | nil => simp [forwardPairs]
+  | cons c xs ih =>
+    rw [forwardPairs,List.mem_append,ih,List.sublist_cons_iff]
+    simp [List.singleton_sublist,eq_comm,or_comm,and_comm]
+    apply or_congr Iff.rfl
+    constructor
+    · rintro ⟨x,⟨e,rfl⟩,mem⟩; exact ⟨e,mem⟩
+    · rintro ⟨e,mem⟩; exact ⟨b,⟨e,rfl⟩,mem⟩
+
+theorem forward_project {α β : Type} (f : α → β) (xs : List α) :
+    forwardPairs (xs.map f) = (forwardPairs xs).map (fun ab => (f ab.1,f ab.2)) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih => simp [forwardPairs,ih,List.map_map,Function.comp_def]
+
+theorem forward_unique {α : Type} {xs : List α} (nd : xs.Nodup) :
+    (forwardPairs xs).Nodup := by
+  induction xs with
+  | nil => simp [forwardPairs]
+  | cons a xs ih =>
+    obtain ⟨fresh,tail⟩ := List.nodup_cons.mp nd
+    rw [forwardPairs,List.Nodup,List.pairwise_append]
+    refine ⟨?_,ih tail,?_⟩
+    · rw [List.pairwise_map]
+      exact tail.imp (fun ne eq => ne (congrArg Prod.snd eq))
+    · intro u hu v hv eq
+      obtain ⟨b,_,rfl⟩ := List.mem_map.mp hu
+      subst v
+      exact fresh (((forward_mem a b xs).mp hv).subset (by simp))
+
+theorem forward_count {α : Type} (xs : List α) :
+    2 * (forwardPairs xs).length = xs.length * (xs.length-1) := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    rw [forwardPairs,List.length_append,List.length_map,List.length_cons,
+      Nat.succ_sub_one,Nat.succ_mul xs.length xs.length,Nat.mul_add,ih,Nat.mul_sub,Nat.mul_one]
+    have h : xs.length ≤ xs.length * xs.length := by
+      cases xs with
+      | nil => exact Nat.le_refl _
+      | cons => exact Nat.le_mul_of_pos_right _ (by simp)
+    omega
+
+theorem positional_pairs (n : Nat) :
+    (forwardPairs (List.range n)).Nodup ∧
+      2 * (forwardPairs (List.range n)).length = n*(n-1) :=
+  ⟨forward_unique List.nodup_range,by simpa using forward_count (List.range n)⟩
+
+def inSquare (p : FractionCenter) := inside (4*p.den) p.den p.num
+
+def badPair (pq : FractionCenter × FractionCenter) : Bool :=
+  inSquare pq.1 && inSquare pq.2 &&
+    decide (sqDist (dilate pq.2.den pq.1.num) (dilate pq.1.den pq.2.num) <
+      (2*(pq.1.den*pq.2.den))^2)
+
+theorem bad_pair_iff (p q : FractionCenter) :
+    badPair (p,q) = true ↔ inSquare p = true ∧ inSquare q = true ∧ ¬fractionSep p q := by
+  simp [badPair,fractionSep,separated,and_assoc]
+
+def allConflicts (ps : List FractionCenter) : List (List FractionCenter) :=
+  ((ps.filter (fun p => !inSquare p)).map (fun p => [p])) ++
+  (((forwardPairs ps).filter badPair).map (fun pq => [pq.1,pq.2]))
+
+theorem pair_minimal_iff (ps : List FractionCenter) (p q : FractionCenter) :
+    MinimalConflict [p,q] ps ↔ [p,q].Sublist ps ∧ badPair (p,q) = true := by
+  rw [bad_pair_iff]
+  constructor
+  · intro h
+    have hp := h.2 [p] (List.singleton_sublist.mpr (by simp)) (by simp)
+    have hq := h.2 [q] (List.singleton_sublist.mpr (by simp)) (by simp)
+    have ip := ((valid_cons_fraction _ _).mp hp).1
+    have iq := ((valid_cons_fraction _ _).mp hq).1
+    refine ⟨h.1.1,ip,iq,fun sep => h.1.2.2 ?_⟩
+    exact (valid_cons_fraction _ _).mpr ⟨ip,by simp [sep],hq⟩
+  · rintro ⟨sub,ip,iq,ne⟩
+    have bad : SmallConflict [p,q] ps := by
+      refine ⟨sub,by simp,fun ok => ne ?_⟩
+      exact ((valid_cons_fraction _ _).mp ok).2.1 q (by simp)
+    unfold inSquare at ip iq
+    simpa [shrinkConflict,ip,iq] using shrink_minimal bad
+
+theorem all_sound {xs ps : List FractionCenter} (hit : xs ∈ allConflicts ps) :
+    MinimalConflict xs ps := by
+  rcases List.mem_append.mp hit with left | right
+  · obtain ⟨p,hp,rfl⟩ := List.mem_map.mp left
+    obtain ⟨mem,out⟩ := List.mem_filter.mp hp
+    exact single_minimal mem (by simpa [inSquare] using out)
+  · obtain ⟨⟨p,q⟩,hp,rfl⟩ := List.mem_map.mp right
+    obtain ⟨mem,bad⟩ := List.mem_filter.mp hp
+    exact (pair_minimal_iff ps p q).mpr ⟨(forward_mem p q ps).mp mem,bad⟩
+
+theorem all_complete {xs ps : List FractionCenter} (h : MinimalConflict xs ps) :
+    xs ∈ allConflicts ps := by
+  have sz := h.1.2.1
+  have bad := h.1.2.2
+  match xs with
+  | [] => exact False.elim (bad (by simp [fractionValid]))
+  | [p] =>
+    have out : inSquare p = false := by
+      cases e : inSquare p with
+      | false => rfl
+      | true => unfold inSquare at e; exact False.elim (bad (by simp [fractionValid,e]))
+    apply List.mem_append.mpr
+    left
+    exact List.mem_map.mpr ⟨p,List.mem_filter.mpr
+      ⟨List.singleton_sublist.mp h.1.1,by simp [out]⟩,rfl⟩
+  | [p,q] =>
+    obtain ⟨sub,test⟩ := (pair_minimal_iff ps p q).mp h
+    apply List.mem_append.mpr
+    right
+    exact List.mem_map.mpr ⟨(p,q),List.mem_filter.mpr
+      ⟨(forward_mem p q ps).mpr sub,test⟩,rfl⟩
+  | _::_::_::_ => simp at sz
+
+theorem all_clear (ps : List FractionCenter) :
+    allConflicts ps = [] ↔ fractionValid ps := by
+  constructor
+  · intro empty
+    cases e : minimalDiagnosis ps with
+    | none => exact (minimal_clear ps).mp e
+    | some xs =>
+      have mem := all_complete (minimal_diagnosis e)
+      simp [empty] at mem
+  · intro ok
+    cases e : allConflicts ps with
+    | nil => rfl
+    | cons xs rest =>
+      have h := all_sound (ps := ps) (xs := xs) (by simp [e])
+      exact False.elim (h.1.2.2 (fraction_sublist ok h.1.1))
+
+theorem repeated_conflicts :
+    let p : FractionCenter := ⟨(1,1),1,by decide⟩
+    (allConflicts [p,p,p]).length = 3 := by decide
+
 end Packing
