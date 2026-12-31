@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Comparison bounds depend on occupied centers | Which row order minimizes repeated searches? |
+| Geometry | Exact grouping cost and optimal frequency orders | Can a permutation of the input realize the minimum? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -853,9 +853,15 @@ Let n count input records and g count occupied center rows. The first visits cos
 
 The quadratic grouping bound is attained when all reduced centers are distinct. With one occupied center the exact cost is n−1. For a smaller example, write A and B for different centers. The algorithm reads from the right. On A,A,B,A both repeated visits find the first row and the total is three tests. On B,B,B,A both find the second row and the total is five. The theorem `cost_endpoints` checks both executions.
 
+### Optimal row order with known frequencies
+
+Number the occupied rows starting at one. If row i has frequency fᵢ, its first visit costs i−1 tests and each subsequent visit costs i. Theorem `exact_group_cost` therefore gives a total of Σ i fᵢ − g, where g is the number of rows. For frequencies 1, 4, 2 the cost is 12 tests. Ordering them as 4, 2, 1 lowers that figure to 8.
+
+Each pair of rows contributes the frequency of the later row to the weighted sum beyond its base of one per record. The smallest possible pair contribution is the smaller frequency. Theorem `load_optimal_iff` shows that all these minima occur together exactly when frequencies are nonincreasing. Equal frequencies may exchange positions freely. The sorting operation supplies a benchmark for a fixed collection of rows. Its own work is excluded, and sorting completed rows does not change the comparisons already spent forming them.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,173 nonblank lines and 1,467 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,282 nonblank lines and 1,478 theorem declarations including private lemmas.
 
 ```sh
 lake build
