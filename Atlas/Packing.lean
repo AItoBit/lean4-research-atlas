@@ -9972,4 +9972,95 @@ theorem replicate_example :
     exactMean [2,1,1] = (14,3) ∧ exactMean (replicateProfile 2 [2,1,1]) = (37,3) ∧
     exactMean (replicateProfile 3 [2,1,1]) = (20,1) := by decide
 
+theorem two_profile_scale (m n : Nat) : profileDen [m,n] ∣ m+n := by
+  rw [profileDen,profileDen,profileDen]
+  apply Nat.lcm_dvd
+  · rw [rowDen_spec]
+    intro x hx
+    simp at hx
+    subst x
+    exact Nat.dvd_refl _
+  · apply Nat.lcm_dvd
+    · exact Nat.one_dvd _
+    · exact Nat.one_dvd _
+
+theorem two_profile_mass (m n : Nat) (hm : 0 < m) :
+    profileMass (m+n) [m,n] = 2*m*n + (m+n)*(m+n) := by
+  have e : jointCharge (m+n) m n = 2*m*n := by
+    rw [merged_original _ _ _ (Nat.dvd_refl _),mergedCharge,Nat.mul_div_cancel_left _ (by omega)]
+  simp only [profileMass,totalWeight,List.foldr_cons,List.foldr_nil,e]
+  rw [Nat.mul_add (m+n)]
+  omega
+
+theorem two_denominator_test (m n t : Nat) (hm : 0 < m) (hn : 0 < n) :
+    (exactMean [m,n]).2 ∣ t ↔ m+n ∣ t*(2*m*n) := by
+  have pos : ∀ x ∈ [m,n], 0 < x := by simp [hm,hn]
+  rw [load_denominator_at _ pos t (m+n) (by omega) (two_profile_scale m n),
+    two_profile_mass m n hm,Nat.mul_add t,Nat.mul_left_comm t (m+n)]
+  exact (Nat.dvd_add_iff_left (Nat.dvd_mul_right (m+n) (t*(m+n)))).symm
+
+theorem two_denominator (m n : Nat) (hm : 0 < m) (hn : 0 < n) :
+    (exactMean [m,n]).2 = pairDen m n := by
+  apply Nat.dvd_antisymm
+  · rw [two_denominator_test m n _ hm hn]
+    exact reduced_share_exact _ _ _ (Nat.dvd_refl _)
+  · have h := (two_denominator_test m n _ hm hn).mp (Nat.dvd_refl _)
+    obtain ⟨p,hp⟩ := h
+    change (lowestTerms (2*m*n) (m+n)).2 ∣ _
+    apply lowest_divides _ _ p _ (by omega)
+    rw [Nat.mul_comm p,← hp,Nat.mul_comm]
+
+theorem two_integral (m n : Nat) (hm : 0 < m) (hn : 0 < n) :
+    (exactMean [m,n]).2 = 1 ↔ m+n ∣ 2*m*n := by
+  simpa using two_denominator_test m n 1 hm hn
+
+theorem partner_criterion (m n : Nat) (hm : 0 < m) (hn : 0 < n) :
+    (exactMean [m,n]).2 = 1 ↔ m+n ∣ 2*m*m := by
+  rw [two_integral m n hm hn]
+  have sum : m+n ∣ 2*m*m + 2*m*n := by
+    rw [← Nat.mul_add]
+    exact Nat.dvd_mul_left _ _
+  constructor
+  · intro h
+    exact (Nat.dvd_add_iff_left h).mpr sum
+  · intro h
+    rw [Nat.add_comm] at sum
+    exact (Nat.dvd_add_iff_left h).mpr sum
+
+theorem partner_bound (m n : Nat) (hm : 0 < m) (hn : 0 < n)
+    (h : (exactMean [m,n]).2 = 1) : n ≤ 2*m*m - m := by
+  have le := Nat.le_of_dvd (Nat.mul_pos (Nat.mul_pos (by decide : 0 < 2) hm) hm)
+    ((partner_criterion m n hm hn).mp h)
+  omega
+
+theorem largest_partner (m : Nat) (hm : 0 < m) :
+    0 < 2*m*m - m ∧ (exactMean [m,2*m*m - m]).2 = 1 := by
+  have le : 2*m ≤ 2*m*m := Nat.le_mul_of_pos_right _ hm
+  have pos : 0 < 2*m*m - m := by omega
+  refine ⟨pos,(partner_criterion _ _ hm pos).mpr ?_⟩
+  rw [show m + (2*m*m - m) = 2*m*m by omega]
+
+def integralPartners (m : Nat) :=
+  (List.range (2*m*m - m + 1)).filter (fun n => decide (0 < n ∧ m+n ∣ 2*m*m))
+
+theorem integralPartners_exact (m n : Nat) (hm : 0 < m) :
+    n ∈ integralPartners m ↔ 0 < n ∧ (exactMean [m,n]).2 = 1 := by
+  simp only [integralPartners,List.mem_filter,List.mem_range,decide_eq_true_eq]
+  constructor
+  · rintro ⟨_,pos,h⟩
+    exact ⟨pos,(partner_criterion m n hm pos).mpr h⟩
+  · rintro ⟨pos,h⟩
+    exact ⟨Nat.lt_succ_of_le (partner_bound m n hm pos h),pos,
+      (partner_criterion m n hm pos).mp h⟩
+
+theorem single_multiplier (m n k : Nat) (hm : 0 < m) (hn : 0 < n) (hk : 0 < k) :
+    (exactMean [m,k*n]).2 = 1 ↔ m+k*n ∣ 2*m*m :=
+  partner_criterion m _ hm (Nat.mul_pos hk hn)
+
+theorem multiplier_ceiling (m n k : Nat) (hm : 0 < m) (hn : 0 < n) (hk : 0 < k)
+    (h : (exactMean [m,k*n]).2 = 1) : k ≤ (2*m*m - m) / n :=
+  (Nat.le_div_iff_mul_le hn).mpr (partner_bound m _ hm (Nat.mul_pos hk hn) h)
+
+theorem partners_six : integralPartners 6 = [2,3,6,12,18,30,66] := by decide
+
 end Packing
