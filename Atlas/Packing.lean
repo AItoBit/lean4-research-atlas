@@ -8366,14 +8366,16 @@ theorem rowOrders_exact (k : Nat) (gs hs : CenterRows) (len : gs.length = k) :
     constructor
     · rintro ⟨r,hr,h⟩
       obtain ⟨ts,ht,rfl⟩ := List.mem_map.mp h
-      have small : (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r).length = k := by rw [List.length_erase_of_mem hr,len]; omega
+      have small : (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r).length = k := by
+        exact Nat.succ.inj ((List.perm_cons_erase hr).length_eq.symm.trans len)
       exact (((ih _ _ small).mp ht).cons r).trans (List.perm_cons_erase hr).symm
     · intro h
       cases hs with
       | nil => have := h.length_eq; simp [len] at this
       | cons r ts =>
         have hr : r ∈ gs := h.mem_iff.mp (by simp)
-        have small : (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r).length = k := by rw [List.length_erase_of_mem hr,len]; omega
+        have small : (@List.erase (List PrizeDisk) instBEqOfDecidableEq gs r).length = k := by
+          exact Nat.succ.inj ((List.perm_cons_erase hr).length_eq.symm.trans len)
         have tail := List.Perm.cons_inv (h.trans (List.perm_cons_erase hr))
         exact ⟨r,hr,List.mem_map.mpr ⟨ts,(ih _ _ small).mpr tail,rfl⟩⟩
 
