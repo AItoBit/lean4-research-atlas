@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | One traversal builds the exact table with five score slots | Can invalid prefixes be pruned while preserving all five scores? |
+| Geometry | Exact reward table from a traversal that prunes incompatible selections | How many selections attain each best reward? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -753,9 +753,15 @@ The generic traversal `foldShort` visits exactly the sublists of size at most th
 
 The state stores five scores and the largest size reached. Trimming to that size and reversing the rows produces the original table, including ties and zero rewards. Four legal corners of weight zero yield five rows whereas the empty input yields one. This construction removes the candidate list but retains the recursive traversal stack. It does not reduce the number of candidates visited.
 
+### Rejecting incompatible branches early
+
+The traversal `foldCompatible` starts with a valid prefix. Before including a new disk it checks the boundary and compares just that disk with the prefix. If inclusion fails, every extension of the enlarged prefix is invalid because validity passes to sublists. The exclusion branch remains available.
+
+The theorem `compatible_choices` preserves the fold over the feasible list for every update function and initial state. It therefore applies to order-sensitive updates, reward tables and counting. With four corners and a central disk, the sixteen subsets of the corners and the central singleton give exactly seventeen feasible leaves out of thirty-one candidates of size at most four. These are counts of completed selections, not elapsed times or total recursive calls.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,417 nonblank lines and 1,297 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,515 nonblank lines and 1,307 theorem declarations including private lemmas.
 
 ```sh
 lake build
