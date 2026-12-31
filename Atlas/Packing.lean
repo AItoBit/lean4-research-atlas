@@ -9635,4 +9635,116 @@ theorem equal_thousands :
     profileDen [1000,1000,1000] = 2000 ∧
     meanNumerator [1000,1000,1000] = 11994000 := by decide
 
+def pairDen (m n : Nat) := (m+n) / Nat.gcd (m+n) (2*m*n)
+
+def reducedRow (m : Nat) : List Nat → Nat
+  | [] => 1
+  | n::ns => Nat.lcm (pairDen m n) (reducedRow m ns)
+
+def reducedDen : List Nat → Nat
+  | [] => 1
+  | m::ns => Nat.lcm (reducedRow m ns) (reducedDen ns)
+
+theorem reducedRow_spec (m d : Nat) (ns : List Nat) :
+    reducedRow m ns ∣ d ↔ ∀ n ∈ ns, pairDen m n ∣ d := by
+  induction ns with
+  | nil => simp [reducedRow]
+  | cons n ns ih =>
+    rw [reducedRow,List.forall_mem_cons,← ih]
+    exact ⟨fun h => ⟨Nat.dvd_trans (Nat.dvd_lcm_left _ _) h,
+      Nat.dvd_trans (Nat.dvd_lcm_right _ _) h⟩,fun h => Nat.lcm_dvd h.1 h.2⟩
+
+theorem pairDen_dvd (m n : Nat) : pairDen m n ∣ m+n :=
+  ⟨_,(Nat.div_mul_cancel (Nat.gcd_dvd_left (m+n) (2*m*n))).symm⟩
+
+theorem reducedDen_dvd (ns : List Nat) : reducedDen ns ∣ profileDen ns := by
+  induction ns with
+  | nil => exact Nat.dvd_refl _
+  | cons m ns ih =>
+    rw [reducedDen,profileDen]
+    apply Nat.lcm_dvd
+    · apply (reducedRow_spec _ _ _).mpr
+      intro n hn
+      have row := (rowDen_spec m (rowDen m ns) ns).mp (Nat.dvd_refl _) n hn
+      exact Nat.dvd_trans (pairDen_dvd m n) (Nat.dvd_trans row (Nat.dvd_lcm_left _ _))
+    · exact Nat.dvd_trans ih (Nat.dvd_lcm_right _ _)
+
+theorem reduced_share_exact (m n d : Nat) (h : pairDen m n ∣ d) :
+    m+n ∣ d * (2*m*n) := by
+  obtain ⟨u,hu⟩ := h
+  obtain ⟨v,hv⟩ := Nat.gcd_dvd_right (m+n) (2*m*n)
+  have e : pairDen m n * Nat.gcd (m+n) (2*m*n) = m+n :=
+    Nat.div_mul_cancel (Nat.gcd_dvd_left _ _)
+  refine ⟨u*v,?_⟩
+  calc
+    _ = (pairDen m n * u) * (Nat.gcd (m+n) (2*m*n) * v) :=
+      congrArg₂ Nat.mul hu hv
+    _ = (pairDen m n * Nat.gcd (m+n) (2*m*n)) * (u*v) := by ac_rfl
+    _ = _ := by rw [e]
+
+def mergedCharge (d m n : Nat) := d * (2*m*n) / (m+n)
+
+theorem merged_original (d m n : Nat) (h : m+n ∣ d) :
+    jointCharge d m n = mergedCharge d m n := by
+  by_cases z : m+n = 0
+  · have a : m = 0 := by omega
+    have b : n = 0 := by omega
+    simp [jointCharge,mergedCharge,a,b]
+  have pos : 0 < m+n := by omega
+  obtain ⟨v,rfl⟩ := h
+  unfold jointCharge mergedCharge
+  rw [Nat.add_comm n m,Nat.mul_assoc (m+n) v m,Nat.mul_assoc (m+n) v n,
+    Nat.mul_assoc (m+n) v (2*m*n),Nat.mul_div_cancel_left _ pos,
+    Nat.mul_div_cancel_left _ pos,Nat.mul_div_cancel_left _ pos]
+  rw [Nat.two_mul,Nat.add_mul,Nat.mul_add]
+  congr 1 <;> ac_rfl
+
+theorem merged_scale (k d m n : Nat) (h : pairDen m n ∣ d) :
+    mergedCharge (k*d) m n = k * mergedCharge d m n := by
+  unfold mergedCharge
+  rw [Nat.mul_assoc k d]
+  exact (Nat.mul_div_assoc k (reduced_share_exact m n d h)).symm
+
+def reducedMass (d : Nat) : List Nat → Nat
+  | [] => 0
+  | m::ns => d*m + totalWeight ns (mergedCharge d m) + reducedMass d ns
+
+theorem mass_bridge (ns : List Nat) (k d : Nat) (big : profileDen ns ∣ k*d)
+    (small : reducedDen ns ∣ d) : profileMass (k*d) ns = k * reducedMass d ns := by
+  induction ns with
+  | nil => simp [profileMass,reducedMass]
+  | cons m ns ih =>
+    rw [profileDen] at big
+    rw [reducedDen] at small
+    have a := (rowDen_spec m (k*d) ns).mp (Nat.dvd_trans (Nat.dvd_lcm_left _ _) big)
+    have b := (reducedRow_spec m d ns).mp (Nat.dvd_trans (Nat.dvd_lcm_left _ _) small)
+    have tail := ih (Nat.dvd_trans (Nat.dvd_lcm_right _ _) big)
+      (Nat.dvd_trans (Nat.dvd_lcm_right _ _) small)
+    have row : totalWeight ns (jointCharge (k*d) m) = k * totalWeight ns (mergedCharge d m) := by
+      rw [← scale_total]
+      apply weight_congr
+      intro n hn
+      exact (merged_original _ _ _ (a n hn)).trans (merged_scale _ _ _ _ (b n hn))
+    rw [profileMass,reducedMass,row,tail,Nat.mul_add k,Nat.mul_add k,Nat.mul_assoc k d]
+
+def reducedNumerator (ns : List Nat) :=
+  reducedMass (reducedDen ns) ns - reducedDen ns * ns.length
+
+theorem reduced_fraction (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) :
+    0 < reducedDen ns ∧ reducedNumerator ns * orderFactorial (frequencyMass ns) =
+      frequencyTotal ns * reducedDen ns := by
+  have dvd := reducedDen_dvd ns
+  refine ⟨Nat.pos_of_dvd_of_pos dvd (profileDen_positive ns pos),?_⟩
+  have big := profileDen_divides ns pos _ (Nat.le_refl _)
+  obtain ⟨k,hk⟩ := Nat.dvd_trans dvd big
+  rw [Nat.mul_comm] at hk
+  rw [hk] at big
+  have eq : frequencyTotal ns = k * reducedNumerator ns := by
+    simp only [frequencyTotal,reducedNumerator]
+    rw [hk,mass_bridge ns k _ big (Nat.dvd_refl _),Nat.mul_sub,Nat.mul_assoc k (reducedDen ns)]
+  rw [eq,hk,← Nat.mul_assoc,Nat.mul_comm (reducedNumerator ns) k]
+
+theorem reduced_thousands :
+    reducedDen [1000,1000,1000] = 1 ∧ reducedNumerator [1000,1000,1000] = 5997 := by decide
+
 end Packing
