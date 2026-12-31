@@ -6439,4 +6439,166 @@ theorem prescribed_ties {a b c : Nat} (pa : 0 < a) (ab : a < b) (bc : b < c) (d 
     · exact ⟨2,3,by decide,b2,b3⟩
     · exact ⟨3,4,by decide,c3,c4⟩
 
+def BestAt (xs ys : List PrizeDisk) (d : Nat) : Prop :=
+  ys ∈ prizeChoices xs ∧ prize ys + ys.length*d = bonusValue xs d
+
+theorem prize_subset_le {a b : List PrizeDisk} (nd : a.Nodup) (sub : a ⊆ b) :
+    prize a ≤ prize b := by
+  obtain ⟨zs,hz,perm⟩ := subset_reorder nd sub
+  rw [← prize_move perm]
+  clear perm sub nd
+  induction hz with
+  | slnil => exact Nat.le_refl _
+  | cons x _ ih => rw [prize_cons]; omega
+  | cons₂ x _ ih => rw [prize_cons,prize_cons]; omega
+
+theorem best_escapes {xs a b : List PrizeDisk} {d : Nat} (pos : 0 < d)
+    (best : BestAt xs a d) (mem : b ∈ prizeChoices xs) (lt : a.length < b.length) :
+    ∃ p ∈ a, p ∉ b := by
+  apply Classical.byContradiction
+  intro no
+  have sub : a ⊆ b := by
+    intro x hx
+    by_cases h : x ∈ b
+    · exact h
+    · exact False.elim (no ⟨x,hx,h⟩)
+  have le := prize_subset_le (prize_nodup ((prize_choices _ _).mp best.1).2) sub
+  obtain ⟨sb,vb⟩ := (prize_choices _ _).mp mem
+  have bound := bonus_lower sb vb d
+  have gain := Nat.mul_lt_mul_of_pos_right lt pos
+  have eq := best.2
+  omega
+
+theorem pair_from_selection {xs : List PrizeDisk} {a b : PrizeDisk}
+    (ok : prizeValid xs) (ha : a ∈ xs) (hb : b ∈ xs) (ne : a ≠ b) :
+    fractionSep a.1 b.1 := by
+  have sub : [a,b] ⊆ xs := by
+    intro x hx
+    simp at hx
+    rcases hx with rfl | rfl <;> assumption
+  obtain ⟨zs,s,e⟩ := subset_reorder (by simp [ne]) sub
+  have validPair := prize_reorder e (fraction_sublist ok (s.map Prod.fst))
+  exact ((valid_cons_fraction _ _).mp validPair).2.1 b.1 (by simp)
+
+theorem winning_pair_blocked {xs pair : List PrizeDisk} {p q y : PrizeDisk} {d : Nat}
+    (pos : 0 < d) (best : BestAt xs pair d) (perm : pair.Perm [p,q])
+    (hy : y ∈ xs) (py : fractionSep p.1 y.1) (qy : fractionSep q.1 y.1)
+    (insideY : inside (4*y.1.den) y.1.den y.1.num = true) : False := by
+  obtain ⟨sub,ok⟩ := (prize_choices _ _).mp best.1
+  have pairOk := prize_reorder perm ok
+  have triple : prizeValid [p,q,y] := by
+    obtain ⟨hp,sep,rest⟩ := (valid_cons_fraction _ _).mp pairOk
+    have pq := sep q.1 (by simp)
+    have hq := ((valid_cons_fraction _ _).mp rest).1
+    change fractionValid [p.1,q.1,y.1]
+    simp [fractionValid,hp,hq,insideY,pq,py,qy]
+  have both : [p,q] ⊆ xs := fun _ h => sub.subset (perm.mem_iff.mpr h)
+  have all : [p,q,y] ⊆ xs := by
+    intro z hz
+    simp at hz
+    rcases hz with rfl | rfl | rfl
+    · exact both (by simp)
+    · exact both (by simp)
+    · exact hy
+  obtain ⟨zs,sz,ez⟩ := subset_reorder (prize_nodup triple) all
+  have mem := (prize_choices _ _).mpr ⟨sz,prize_reorder ez.symm triple⟩
+  have lt : pair.length < zs.length := by rw [perm.length_eq,ez.length_eq]; decide
+  obtain ⟨x,hx,out⟩ := best_escapes pos best mem lt
+  exact out (ez.mem_iff.mpr (by
+    have h := perm.mem_iff.mp hx
+    simp at h ⊢
+    rcases h with h | h <;> simp [h]))
+
+theorem seven_needed {xs pair tri quad : List PrizeDisk} {a : PrizeDisk} {d e f : Nat}
+    (pd : 0 < d) (pe : 0 < e) (pf : 0 < f)
+    (one : BestAt xs [a] d) (two : BestAt xs pair e)
+    (three : BestAt xs tri f) (four : quad ∈ prizeChoices xs)
+    (l2 : pair.length = 2) (l3 : tri.length = 3) (l4 : quad.length = 4) :
+    7 ≤ xs.length := by
+  have out (ys : List PrizeDisk) (h : ys ∈ prizeChoices xs) (l : 1 < ys.length) : a ∉ ys := by
+    obtain ⟨x,hx,ne⟩ := best_escapes pd one h l
+    exact List.mem_singleton.mp hx ▸ ne
+  have a2 := out pair two.1 (by omega)
+  have a3 := out tri three.1 (by omega)
+  have a4 := out quad four (by omega)
+  obtain ⟨p,hp,p4⟩ := best_escapes pe two four (by omega)
+  obtain ⟨s2,v2⟩ := (prize_choices _ _).mp two.1
+  obtain ⟨s3,v3⟩ := (prize_choices _ _).mp three.1
+  obtain ⟨s4,v4⟩ := (prize_choices _ _).mp four
+  have ax : a ∈ xs := ((prize_choices _ _).mp one.1).1.subset (by simp)
+  have key : (a::p::quad).Nodup := by
+    have ne : a ≠ p := fun eq => a2 (eq ▸ hp)
+    simp [ne,a4,p4,prize_nodup v4]
+  have sub : (a::p::quad) ⊆ xs := by
+    intro x h
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ax
+    rcases List.mem_cons.mp h with rfl | h
+    · exact s2.subset hp
+    · exact s4.subset h
+  rcases capacity_cases key xs sub with lt | perm
+  · simp only [List.length_cons] at lt
+    omega
+  have splitMem (x : PrizeDisk) (hx : x ∈ xs) (ne : x ≠ a) : x = p ∨ x ∈ quad := by
+    exact List.mem_cons.mp ((List.mem_cons.mp (perm.mem_iff.mpr hx)).resolve_left ne)
+  obtain ⟨z,hz,no⟩ := best_escapes pf three four (by omega)
+  have zp := (splitMem z (s3.subset hz) (fun h => a3 (h ▸ hz))).resolve_right no
+  subst z
+  obtain ⟨tail,moved,_⟩ := expose_member hp
+  have len := moved.length_eq
+  match tail with
+  | [] => simp [l2] at len
+  | q::r::rs => simp [l2] at len
+  | [q] =>
+    have hq : q ∈ pair := moved.mem_iff.mpr (by simp)
+    have pq : p ≠ q := by
+      have nd := prize_nodup (prize_reorder moved v2)
+      simpa using nd
+    have q4 := (splitMem q (s2.subset hq) (fun h => a2 (h ▸ hq))).resolve_left (Ne.symm pq)
+    have extra : ∃ y ∈ tri, y ∉ pair := by
+      apply Classical.byContradiction
+      intro none
+      have st : tri ⊆ pair := fun x hx => Classical.byContradiction (fun h => none ⟨x,hx,h⟩)
+      obtain ⟨us,su,pu⟩ := subset_reorder (prize_nodup v3) st
+      have := su.length_le
+      rw [pu.length_eq] at this
+      omega
+    obtain ⟨y,hy,np⟩ := extra
+    have yp : y ≠ p := fun h => np (h ▸ hp)
+    have yq : y ≠ q := fun h => np (h ▸ hq)
+    have y4 := (splitMem y (s3.subset hy) (fun h => a3 (h ▸ hy))).resolve_left yp
+    exact False.elim (winning_pair_blocked pe two moved (s3.subset hy)
+      (pair_from_selection v3 hz hy (Ne.symm yp))
+      (pair_from_selection v4 q4 y4 (Ne.symm yq))
+      (v3.1 _ (List.mem_map_of_mem hy)))
+
+theorem three_ties_minimum {xs : List PrizeDisk} {d e f : Nat}
+    (pd : 0 < d) (de : d < e) (ef : e < f)
+    (td : SizeTie xs d) (te : SizeTie xs e) (tf : SizeTie xs f) : 7 ≤ xs.length := by
+  have pos : 0 < prize (prizeRepair xs) := by
+    have := tie_below_threshold tf
+    have := threshold_upper xs
+    omega
+  obtain ⟨i,j,ij,a,b⟩ := td
+  obtain ⟨k,l,kl,c,g⟩ := te
+  obtain ⟨m,n,mn,h,z⟩ := tf
+  have := positive_winning_size pos a
+  have := winning_size_mono de b c
+  have := winning_size_mono ef g h
+  have := winning_size_cap z
+  obtain ⟨one,o,lo,eo⟩ := a
+  obtain ⟨two,t,lt,et⟩ := b
+  obtain ⟨three,r,lr,er⟩ := g
+  obtain ⟨four,s,ls,_⟩ := z
+  have len : one.length = 1 := by omega
+  match one with
+  | [] => simp at len
+  | _::_::_ => simp at len
+  | [p] =>
+    rw [← lo] at eo
+    rw [← lt] at et
+    rw [← lr] at er
+    exact seven_needed pd pd (by omega : 0 < e) (a := p) (pair := two) (tri := three)
+      ⟨o,eo⟩ ⟨t,et⟩ ⟨r,er⟩ s (by omega) (by omega) (by omega)
+
 end Packing
