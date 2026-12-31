@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact grouping cost as a sum of pairwise indicators | Can we sum these charges across labeled shuffles? |
+| Geometry | Exact mean under uniform labeled shuffles for arbitrary centers | Can the expression use only unordered frequency pairs? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -923,9 +923,15 @@ Read A, B, A, C in scan order. The ranks of the four records are 1, 2, 1 and 3. 
 
 Theorem `partition_precedence` shows that flattening the grouped rows preserves which of any two centers was discovered first. Theorem `comparison_decomposition` sums those pairwise indicators over every occupied center and every record, counting a center as preceding itself. Subtract the occupied center count to recover the exact comparison counter. This identity holds for individual inputs without a probability assumption.
 
+### Exact mean for any number of centers
+
+For N labeled records at g occupied centers, take one representative A per center. For each record b, let u count all records at A or at the center of b. If the centers coincide, count that center only once. The contribution of (A, b) to the sum over all shuffles is N! times the frequency of A divided by u. The division is exact by the first-eligible counting identity. Sum these terms and subtract g times N! to recover the total. Divide by N! for the mean.
+
+Theorem `shuffleTotal_exact` identifies this computation with the sum of the actual grouping counter over every labeled permutation. The function `shuffleTotal` never constructs the permutation list, although it uses factorial-sized integers. For frequencies 2, 1, 1 the 24 orders cost 112 comparisons in total, so the mean is 14/3. No independence assumption on the pairwise events is needed.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,418 nonblank lines and 1,579 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,545 nonblank lines and 1,589 theorem declarations including private lemmas.
 
 ```sh
 lake build

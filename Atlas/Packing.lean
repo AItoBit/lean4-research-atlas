@@ -9240,4 +9240,146 @@ theorem comparison_decomposition (xs : List PrizeDisk) :
     intro b _
     exact (partition_precedence xs a b).symm
 
+def spokes : CenterRows → List PrizeDisk
+  | [] => []
+  | []::gs => spokes gs
+  | (a::_)::gs => a::spokes gs
+
+theorem spokes_subset (gs : CenterRows) : spokes gs ⊆ gs.flatten := by
+  induction gs with
+  | nil => exact fun _ h => h
+  | cons r gs ih =>
+    cases r with
+    | nil => simpa [spokes] using ih
+    | cons a rs =>
+      intro b hb
+      rcases List.mem_cons.mp hb with rfl | m
+      · simp
+      · exact List.mem_append.mpr (Or.inr (ih m))
+
+theorem spokes_keys (gs : CenterRows) (ok : CenterGroups gs) :
+    ((spokes gs).map diskKey).Nodup ∧ gs.flatten.map diskKey ⊆ (spokes gs).map diskKey := by
+  induction gs with
+  | nil => simp [spokes]
+  | cons r gs ih =>
+    obtain ⟨same,apart,rest⟩ := ok
+    obtain ⟨nd,sub⟩ := ih rest
+    cases r with
+    | nil => simpa [spokes] using And.intro nd sub
+    | cons a rs =>
+      rw [spokes,List.map_cons]
+      constructor
+      · refine List.nodup_cons.mpr ⟨?_,nd⟩
+        intro h
+        obtain ⟨b,hb,eq⟩ := List.mem_map.mp h
+        exact apart a (by simp) b (spokes_subset gs hb) eq.symm
+      · intro key h
+        obtain ⟨b,hb,rfl⟩ := List.mem_map.mp h
+        rcases List.mem_append.mp hb with m | m
+        · exact List.mem_cons.mpr (Or.inl (same b m a (by simp)))
+        · exact List.mem_cons.mpr (Or.inr (sub (List.mem_map_of_mem m)))
+
+def anchors (xs : List PrizeDisk) := spokes (partitionCenters xs).1
+
+theorem anchor_keys (xs : List PrizeDisk) :
+    ((anchors xs).map diskKey).Nodup ∧
+    ∀ k, k ∈ (anchors xs).map diskKey ↔ k ∈ xs.map diskKey := by
+  obtain ⟨nd,sub⟩ := spokes_keys _ (partition_groups xs)
+  refine ⟨nd,fun k => ⟨?_,fun h => sub (((partition_perm xs).map diskKey).mem_iff.mpr h)⟩⟩
+  intro h
+  obtain ⟨a,ha,rfl⟩ := List.mem_map.mp h
+  exact List.mem_map_of_mem ((partition_perm xs).mem_iff.mp (spokes_subset _ ha))
+
+theorem anchor_perm {xs ys : List PrizeDisk} (p : xs.Perm ys) :
+    ((anchors xs).map diskKey).Perm ((anchors ys).map diskKey) := by
+  obtain ⟨nx,hx⟩ := anchor_keys xs
+  obtain ⟨ny,hy⟩ := anchor_keys ys
+  have eq (k) := (hx k).trans (((p.map diskKey).mem_iff).trans (hy k).symm)
+  rcases capacity_cases nx _ (fun k h => (eq k).mp h) with lt | perm
+  · rcases capacity_cases ny _ (fun k h => (eq k).mpr h) with gt | perm
+    · omega
+    · exact perm.symm
+  · exact perm
+
+theorem spoke_weight (gs : CenterRows) (scan records : List PrizeDisk) :
+    totalWeight gs (fun r => rowBill scan r records) =
+    totalWeight (spokes gs) (fun a => totalWeight records (precedesCenter scan a)) := by
+  induction gs with
+  | nil => rfl
+  | cons r gs ih =>
+    cases r with
+    | nil =>
+      change 0 + totalWeight gs (fun r => rowBill scan r records) = _
+      rw [Nat.zero_add]
+      exact ih
+    | cons a rs => exact congrArg (totalWeight records (precedesCenter scan a) + ·) ih
+
+def keyRaceScore (scan : List PrizeDisk) (k : FractionCenter) (b : PrizeDisk) :=
+  firstEligible (fun x => decide (diskKey x = k ∨ diskKey x = diskKey b))
+    (fun x => if diskKey x = k then 1 else 0) scan
+
+theorem fixed_bill {xs ys : List PrizeDisk} (p : ys.Perm xs) :
+    (partitionCenters ys).2 + centerCount xs =
+    totalWeight (anchors xs) (fun a => totalWeight xs (precedesCenter ys.reverse a)) := by
+  rw [← center_count_perm p,← comparison_decomposition,discoveryBill,spoke_weight]
+  have e := weight_perm (anchor_perm p) (fun k => totalWeight xs (keyRaceScore ys.reverse k))
+  rw [weight_map,weight_map] at e
+  apply Eq.trans _ e
+  apply weight_congr
+  intro a _
+  exact weight_perm ((partition_perm ys).trans p) (precedesCenter ys.reverse a)
+
+theorem ticket_bill (xs : List PrizeDisk) (ts : List Ticket) (h : ts ∈ ticketOrders xs) :
+    scanTickets ts + centerCount xs =
+    totalWeight (anchors xs) (fun a => totalWeight xs (precedesCenter (ts.map Prod.snd) a)) := by
+  have p := ((ticket_orders_exact xs ts).mp h).map Prod.snd
+  rw [label_values] at p
+  have e := fixed_bill ((List.reverse_perm _).trans p)
+  rw [List.reverse_reverse] at e
+  exact e
+
+def pairMass (xs : List PrizeDisk) (a b : PrizeDisk) :=
+  orderFactorial xs.length * totalWeight xs (centerHit a) / eligibleCount xs (centerRace a b)
+
+theorem pairMass_exact (xs : List PrizeDisk) (a b : PrizeDisk) (hb : b ∈ xs) :
+    totalWeight (ticketOrders xs) (fun ts => precedesCenter (ts.map Prod.snd) a b) =
+      pairMass xs a b := by
+  have pos : 0 < eligibleCount xs (centerRace a b) := by
+    unfold eligibleCount eligibleMass
+    exact weight_positive _ _ hb (by simp [centerRace])
+  rw [pairMass,← pair_race,Nat.mul_div_cancel_left _ pos]
+  unfold raceWins
+  apply weight_congr
+  intro ts mem
+  clear hb pos mem
+  induction ts with
+  | nil => rfl
+  | cons t ts ih =>
+    unfold precedesCenter at *
+    simp only [List.map_cons,firstEligible,ih]
+
+def shuffleTotal (xs : List PrizeDisk) :=
+  totalWeight (anchors xs) (fun a => totalWeight xs (pairMass xs a)) -
+    orderFactorial xs.length * centerCount xs
+
+theorem shuffleTotal_exact (xs : List PrizeDisk) :
+    shuffleTotal xs = totalWeight (ticketOrders xs) scanTickets := by
+  have e := weight_congr (ticketOrders xs) (ticket_bill xs)
+  rw [weight_add,constant_mass,ticket_orders_count,
+    weight_exchange (ticketOrders xs) _ (fun ts a => totalWeight xs (precedesCenter (ts.map Prod.snd) a))] at e
+  have inner (a : PrizeDisk) :
+      totalWeight (ticketOrders xs) (fun ts => totalWeight xs (precedesCenter (ts.map Prod.snd) a)) =
+        totalWeight xs (pairMass xs a) := by
+    rw [weight_exchange (ticketOrders xs) _ (fun ts b => precedesCenter (ts.map Prod.snd) a b)]
+    exact weight_congr xs (pairMass_exact xs a)
+  unfold shuffleTotal
+  simp only [inner] at e
+  omega
+
+theorem three_center_mass :
+    let a : PrizeDisk := (⟨(1,1),1,by decide⟩,1)
+    let b : PrizeDisk := (⟨(3,3),1,by decide⟩,1)
+    let c : PrizeDisk := (⟨(1,3),1,by decide⟩,1)
+    shuffleTotal [a,b,a,c] = 112 := by decide
+
 end Packing
