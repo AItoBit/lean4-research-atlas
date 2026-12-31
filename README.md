@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact repair after compressing adjacent identical centers | Can arbitrary repeats be removed without changing tie order? |
+| Geometry | Exact ordered repair after removing all later copies | Can equivalent rational encodings be handled as one center? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -705,9 +705,15 @@ The function `packRuns` keeps one record from each consecutive run of equal nume
 
 For a nonempty constant list, `runs_three_calls` gives exactly three recursive search visits after the linear compression pass. To recover the deletion count for the original list, add the entries removed during compression to the optimal cost on the compressed list. This transformation is for repair only. It would erase conflicts if applied before validity checking.
 
+### Keeping the first occurrence across the entire list
+
+The function `firstCenters` removes later copies even when other entries separate them. Equality compares the numerator pair and denominator. For the include branch, any later selection of the same center violates separation. For the skip branch, move the later occurrence to the front of the remaining selection. The resulting permutation preserves feasibility and length. The earlier include branch has therefore already achieved at least this length, and a tie leaves its incumbent unchanged.
+
+The theorem `first_exact` proves equality of the ordered repairs. The theorem `first_cost` accounts for the removed copies in the original deletion budget. Keeping the last copy instead can change the result from [A,B] to [B,A] on [A,B,A] for two compatible centers. The recursive filter can take quadratic time on distinct records. Its purpose here is to establish correctness before optimizing the implementation.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,564 nonblank lines and 1,198 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,682 nonblank lines and 1,209 theorem declarations including private lemmas.
 
 ```sh
 lake build
