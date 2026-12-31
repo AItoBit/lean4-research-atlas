@@ -4563,26 +4563,57 @@ theorem skip_invalid (pre xs best : List FractionCenter) (k : Nat)
   exact Or.inr (fun ok => bad (fraction_sublist ok (List.sublist_append_left pre ys)))
 
 -- Visit the include branch first because later candidates win ties.
-def scanRepair : Nat → List FractionCenter → List FractionCenter → List FractionCenter →
-    List FractionCenter
-  | 0, _, pre, best => tryRepair pre best
-  | _+1, [], pre, best => tryRepair pre best
+def slotCount {α : Type} : Nat → List α → Nat
+  | 0, _ => 0
+  | _+1, [] => 0
+  | k+1, _::xs => slotCount k xs + 1
+
+theorem slot_spec {α : Type} (k : Nat) (xs : List α) :
+    slotCount k xs = min k xs.length := by
+  induction k generalizing xs with
+  | zero => simp [slotCount]
+  | succ k ih =>
+    cases xs with
+    | nil => simp [slotCount]
+    | cons x xs =>
+      rw [slotCount,ih,List.length_cons]
+      omega
+
+def measuredRepair : Nat → List FractionCenter → List FractionCenter → List FractionCenter →
+    List FractionCenter × Nat
+  | 0, _, pre, best => (tryRepair pre best,1)
+  | _+1, [], pre, best => (tryRepair pre best,1)
   | k+1, x::xs, pre, best =>
+    if pre.length + slotCount (k+1) (x::xs) ≤ best.length then (best,1)
+    else if (diagnose pre).isNone then
+      let takeBranch := measuredRepair k xs (pre ++ [x]) best
+      let skipBranch := measuredRepair (k+1) xs pre takeBranch.1
+      (skipBranch.1,1 + takeBranch.2 + skipBranch.2)
+    else (best,1)
+
+def scanRepair (k : Nat) (xs pre best : List FractionCenter) :=
+  (measuredRepair k xs pre best).1
+
+theorem scan_step (k : Nat) (x : FractionCenter) (xs pre best : List FractionCenter) :
+    scanRepair (k+1) (x::xs) pre best =
     if pre.length + min (k+1) (x::xs).length ≤ best.length then best
     else if (diagnose pre).isNone then
-      let improved := scanRepair k xs (pre ++ [x]) best
-      scanRepair (k+1) xs pre improved
-    else best
+      scanRepair (k+1) xs pre (scanRepair k xs (pre ++ [x]) best)
+    else best := by
+  unfold scanRepair
+  rw [measuredRepair,slot_spec]
+  split <;> simp_all
+  split <;> rfl
 
 theorem scan_fold (k : Nat) (xs pre best : List FractionCenter) :
     scanRepair k xs pre best = foldRepairs pre (shortLists k xs) best := by
   induction xs generalizing k pre best with
-  | nil => cases k <;> simp [scanRepair,shortLists,foldRepairs]
+  | nil => cases k <;> simp [scanRepair,measuredRepair,shortLists,foldRepairs]
   | cons x xs ih =>
     cases k with
-    | zero => simp [scanRepair,shortLists,foldRepairs]
+    | zero => simp [scanRepair,measuredRepair,shortLists,foldRepairs]
     | succ k =>
-      rw [scanRepair]
+      rw [scan_step]
       split
       · rename_i h
         exact (skip_bound _ _ _ _ h).symm
@@ -4619,5 +4650,101 @@ theorem streamed_tie :
     let a : FractionCenter := ⟨(1,1),1,by decide⟩
     let b : FractionCenter := ⟨(2,2),1,by decide⟩
     (streamedRepair [a,b]).map FractionCenter.num = [(1,1)] := by decide
+
+def repairVisits (k : Nat) (xs pre best : List FractionCenter) :=
+  (measuredRepair k xs pre best).2
+
+theorem visit_step (k : Nat) (x : FractionCenter) (xs pre best : List FractionCenter) :
+    repairVisits (k+1) (x::xs) pre best =
+    if pre.length + slotCount (k+1) (x::xs) ≤ best.length then 1
+    else if (diagnose pre).isNone then
+      1 + repairVisits k xs (pre ++ [x]) best +
+        repairVisits (k+1) xs pre (scanRepair k xs (pre ++ [x]) best)
+    else 1 := by
+  unfold repairVisits scanRepair
+  rw [measuredRepair]
+  split <;> simp_all
+  split <;> rfl
+
+theorem visit_invalid (k : Nat) (xs pre best : List FractionCenter)
+    (bad : ¬fractionValid pre) : repairVisits k xs pre best = 1 := by
+  have failed : (diagnose pre).isNone = false := by
+    cases e : diagnose pre with
+    | none => exact False.elim (bad ((fraction_check_iff _).mp ((diagnose_iff _).mp e)))
+    | some => rfl
+  cases k with
+  | zero => simp [repairVisits,measuredRepair]
+  | succ k =>
+    cases xs with
+    | nil => rfl
+    | cons x xs => simp [visit_step,failed]
+
+theorem duplicate_invalid (p : FractionCenter) : ¬fractionValid [p,p] := by
+  intro ok
+  have h := ((valid_cons_fraction _ _).mp ok).2.1 p (by simp)
+  have pos := Int.mul_pos (show (0:Int) < 2 by decide) (Int.mul_pos p.positive p.positive)
+  have sq := Int.mul_pos pos pos
+  simp [fractionSep,separated,sqDist,Int.pow_succ] at h
+  omega
+
+theorem visits_single_prefix (p : FractionCenter) (n k : Nat) (best : List FractionCenter) :
+    repairVisits k (List.replicate n p) [p] best ≤ 2*n+1 := by
+  induction n generalizing best with
+  | zero => cases k <;> exact Nat.le_refl _
+  | succ n ih =>
+    cases k with
+    | zero => change 1 ≤ _; omega
+    | succ k =>
+      rw [List.replicate_succ,visit_step]
+      split
+      · omega
+      · split
+        · rw [show [p] ++ [p] = [p,p] by rfl,visit_invalid _ _ _ _ (duplicate_invalid p)]
+          have tail := ih (scanRepair k (List.replicate n p) [p,p] best)
+          omega
+        · omega
+
+theorem visits_repeated (p : FractionCenter) (n k : Nat) (best : List FractionCenter) :
+    repairVisits k (List.replicate n p) [] best ≤ n*n+n+1 := by
+  induction n generalizing best with
+  | zero => cases k <;> exact Nat.le_refl _
+  | succ n ih =>
+    cases k with
+    | zero => change 1 ≤ _; omega
+    | succ k =>
+      rw [List.replicate_succ,visit_step,Nat.succ_mul,Nat.mul_succ]
+      split
+      · omega
+      · split
+        · rw [List.nil_append]
+          have head := visits_single_prefix p n k best
+          have tail := ih (scanRepair k (List.replicate n p) [p] best)
+          omega
+        · omega
+
+theorem visits_candidates (xs pre best : List FractionCenter) (k : Nat) :
+    repairVisits k xs pre best + 1 ≤ 2 * (shortLists k xs).length := by
+  induction xs generalizing k pre best with
+  | nil => cases k <;> exact Nat.le_refl _
+  | cons x xs ih =>
+    cases k with
+    | zero => exact Nat.le_refl _
+    | succ k =>
+      have a := ih (pre ++ [x]) best k
+      have b := ih pre (scanRepair k xs (pre ++ [x]) best) (k+1)
+      rw [visit_step,shortLists,List.length_append,List.length_map]
+      split
+      · omega
+      · split <;> omega
+
+theorem visits_full (xs best : List FractionCenter) (full : best.length = 4) :
+    repairVisits 4 xs [] best = 1 := by
+  cases xs with
+  | nil => rfl
+  | cons x xs =>
+    rw [visit_step,slot_spec,if_pos (by simp [full]; omega)]
+
+theorem repeated_eight_visits :
+    repairVisits 4 (List.replicate 8 ⟨(1,1),1,by decide⟩) [] [] = 71 := by decide
 
 end Packing

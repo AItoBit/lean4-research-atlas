@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Streaming repair with exact tie preservation and two pruning rules | How many branches are visited on repeated inputs? |
+| Geometry | Certified search visit counts and quadratic bound on repeated centers | Can duplicate centers be removed before the search? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -693,9 +693,15 @@ The reference list places choices omitting the head before choices retaining it.
 
 The theorem `scan_fold` allows any prefix, slot budget and incumbent. An invalid prefix cannot become feasible by extension. A branch whose maximum possible length merely ties the incumbent can also be skipped. The result `streamed_exact` identifies the full ordered output, including ties. Avoiding the materialized candidate list does not eliminate recursion. No wall-clock speedup is assumed.
 
+### Search visits and duplicate centers
+
+The second component of `measuredRepair` counts recursive calls. Every leaf and every pruned node contributes one. The first component still satisfies `streamed_exact`. The bound `visits_candidates` compares the visited tree with the unpruned enumeration: for C candidates the search uses at most 2C − 1 calls.
+
+With n identical centers, starting from a prefix containing one copy costs at most 2n + 1 visits. Including another copy creates an invalid pair and that branch terminates immediately. From an empty prefix, summing the one-copy bounds gives at most n² + n + 1 visits, even with an arbitrary initial incumbent. For eight copies of (1,1) and four slots, Lean evaluates the count to 71 against the bound of 73. The slot check now traverses at most the remaining slot budget instead of measuring the full suffix. These are structural call bounds. Runtime also depends on the sizes of the integer coordinates.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,352 nonblank lines and 1,177 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,466 nonblank lines and 1,187 theorem declarations including private lemmas.
 
 ```sh
 lake build
