@@ -1478,4 +1478,173 @@ theorem symmetric_repeat {ds es : Domains} (eq : squareKey es = squareKey ds)
   unfold symmetricRun
   rw [eq,runDomains_repeat]
 
+theorem weight_perm {α : Type} {xs ys : List α} (e : xs.Perm ys) (w : α → Nat) :
+    totalWeight xs w = totalWeight ys w :=
+  e.foldr_eq' (fun x _ y _ z => Nat.add_left_comm (w y) (w x) z) 0
+
+theorem weight_add {α : Type} (xs : List α) (f g : α → Nat) :
+    totalWeight xs (fun x => f x + g x) = totalWeight xs f + totalWeight xs g := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    unfold totalWeight at *
+    simp only [List.foldr_cons,ih]
+    omega
+
+theorem weight_exchange {α β : Type} (xs : List α) (ys : List β) (f : α → β → Nat) :
+    totalWeight xs (fun x => totalWeight ys (f x)) =
+      totalWeight ys (fun y => totalWeight xs (fun x => f x y)) := by
+  induction xs with
+  | nil => exact (weight_zero ys (fun _ _ => rfl)).symm
+  | cons x xs ih =>
+    change totalWeight ys (f x) + totalWeight xs (fun a => totalWeight ys (f a)) =
+      totalWeight ys (fun y => f x y + totalWeight xs (fun a => f a y))
+    rw [weight_add,ih]
+
+theorem weight_filter {α : Type} (xs : List α) (p : α → Bool) (w : α → Nat) :
+    totalWeight (xs.filter p) w = totalWeight xs (fun a => if p a then w a else 0) := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    unfold totalWeight at *
+    cases h : p x <;> simp [h,ih]
+
+theorem restrict_comm (p q : Point) (ds : Domains) :
+    restrictAfter p (restrictAfter q ds) = restrictAfter q (restrictAfter p ds) := by
+  unfold restrictAfter
+  rw [List.map_map,List.map_map]
+  apply List.map_congr_left
+  intro xs _
+  simp only [Function.comp_apply,List.filter_filter,Bool.and_comm]
+
+def pairWeight (ds : Domains) (p q : Point) :=
+  if decide ((2*1:Int)^2 ≤ sqDist q p) then domainCount (restrictAfter q (restrictAfter p ds))
+  else 0
+
+theorem pairWeight_symm (ds : Domains) (p q : Point) : pairWeight ds p q = pairWeight ds q p := by
+  unfold pairWeight
+  rw [sqDist_comm q p,restrict_comm q p]
+
+theorem two_domains (xs ys : List Point) (ds : Domains) :
+    domainCount (xs :: ys :: ds) = totalWeight xs (fun p => totalWeight ys (pairWeight ds p)) := by
+  rw [domainCount]
+  apply weight_congr
+  intro p _
+  change domainCount ((ys.filter fun q => decide ((2*1:Int)^2 ≤ sqDist q p)) ::
+    restrictAfter p ds) = _
+  rw [domainCount,weight_filter]
+  rfl
+
+theorem swap_domains (xs ys : List Point) (ds : Domains) :
+    domainCount (xs :: ys :: ds) = domainCount (ys :: xs :: ds) := by
+  rw [two_domains,two_domains,weight_exchange]
+  apply weight_congr
+  intro q _
+  apply weight_congr
+  exact fun p _ => pairWeight_symm ds p q
+
+theorem perm_filtered {ds es : Domains} (perm : ds.Perm es) (f : Point → Bool) :
+    domainCount (ds.map (List.filter f)) = domainCount (es.map (List.filter f)) := by
+  induction perm generalizing f with
+  | nil => rfl
+  | swap => exact swap_domains _ _ _
+  | trans _ _ left right => exact (left f).trans (right f)
+  | cons xs _ ih =>
+    rw [List.map_cons,List.map_cons,domainCount,domainCount]
+    apply weight_congr
+    intro p _
+    simp only [restrictAfter,List.map_map,Function.comp_def,List.filter_filter]
+    exact ih _
+
+theorem domain_permutation {ds es : Domains} (perm : ds.Perm es) :
+    domainCount ds = domainCount es := by
+  have ident : List.filter (fun _ : Point => true) = id := by funext xs; simp
+  simpa [ident] using perm_filtered perm (fun _ => true)
+
+theorem reorder_options (ds : Domains) (f : List Point → List Point)
+    (hf : ∀ xs, (f xs).Perm xs) (pred : Point → Bool) :
+    domainCount ((ds.map f).map (List.filter pred)) =
+      domainCount (ds.map (List.filter pred)) := by
+  induction ds generalizing pred with
+  | nil => rfl
+  | cons xs ds ih =>
+    simp only [List.map_cons]
+    rw [domainCount,domainCount,weight_perm ((hf xs).filter pred)]
+    apply weight_congr
+    intro p _
+    have step (ls : Domains) : restrictAfter p (ls.map (List.filter pred)) =
+        ls.map (List.filter (fun a => decide ((2*1:Int)^2 ≤ sqDist a p) && pred a)) := by
+      simp only [restrictAfter,List.map_map,Function.comp_def,List.filter_filter]
+    rw [step,step]
+    exact ih _
+
+def orderedList {α : Type} [Ord α] (xs : List α) :=
+  xs.mergeSort fun x y => (compare x y).isLE
+
+theorem ordered_perm {α : Type} [Ord α] (xs : List α) : (orderedList xs).Perm xs :=
+  List.mergeSort_perm _ _
+
+theorem ordered_sorted {α : Type} [Ord α] [Std.TransOrd α] (xs : List α) :
+    (orderedList xs).Pairwise (fun a b => (compare a b).isLE = true) := by
+  apply List.sorted_mergeSort
+  · exact fun _ _ _ => Std.TransCmp.isLE_trans
+  · intro a b
+    have e : compare b a = (compare a b).swap := Std.OrientedCmp.eq_swap
+    rw [e]
+    cases compare a b <;> rfl
+
+theorem sorted_unique {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α]
+    {xs ys : List α} (perm : xs.Perm ys)
+    (hx : xs.Pairwise (fun a b => (compare a b).isLE = true))
+    (hy : ys.Pairwise (fun a b => (compare a b).isLE = true)) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => simpa using perm.length_eq.symm
+  | cons x xs ih =>
+    cases ys with
+    | nil => simp at perm
+    | cons y ys =>
+      obtain ⟨lx,tx⟩ := List.pairwise_cons.mp hx
+      obtain ⟨ly,ty⟩ := List.pairwise_cons.mp hy
+      have eq : x = y := by
+        rcases List.mem_cons.mp (perm.mem_iff.mp (by simp : x ∈ x :: xs)) with h | mx
+        · exact h
+        rcases List.mem_cons.mp (perm.mem_iff.mpr (by simp : y ∈ y :: ys)) with h | my
+        · exact h.symm
+        have a := lx y my
+        have b := ly x mx
+        rw [show compare y x = (compare x y).swap from Std.OrientedCmp.eq_swap] at b
+        apply (Std.compare_eq_iff_eq (cmp:=compare)).mp
+        cases e : compare x y <;> simp [e] at a b ⊢
+      subst y
+      rw [ih perm.cons_inv tx ty]
+
+theorem ordered_eq {α : Type} [Ord α] [Std.TransOrd α] [Std.LawfulEqOrd α]
+    {xs ys : List α} (p : xs.Perm ys) : orderedList xs = orderedList ys :=
+  sorted_unique (((ordered_perm xs).trans p).trans (ordered_perm ys).symm)
+    (ordered_sorted _) (ordered_sorted _)
+
+def orderKey (ds : Domains) := orderedList (ds.map orderedList)
+
+theorem orderKey_count (ds : Domains) : domainCount (orderKey ds) = domainCount ds := by
+  unfold orderKey
+  rw [domain_permutation (ordered_perm _)]
+  have ident : List.filter (fun _ : Point => true) = id := by funext xs; simp
+  simpa [ident] using reorder_options ds orderedList ordered_perm (fun _ => true)
+
+theorem orderKey_perm {ds es : Domains} (p : ds.Perm es) : orderKey ds = orderKey es :=
+  ordered_eq (p.map orderedList)
+
+theorem orderKey_options (ds : Domains) (f : List Point → List Point)
+    (h : ∀ xs, (f xs).Perm xs) : orderKey (ds.map f) = orderKey ds := by
+  unfold orderKey
+  rw [List.map_map]
+  exact congrArg orderedList (List.map_congr_left (fun xs _ => ordered_eq (h xs)))
+
+def orderedRun (ds : Domains) := runDomains (orderKey ds)
+
+theorem ordered_correct (ds : Domains) {t : DomainTable} (ht : consistent t) :
+    (orderedRun ds t).1 = domainCount ds ∧ consistent (orderedRun ds t).2 := by
+  obtain ⟨eq,next⟩ := runDomains_correct (orderKey ds) ht
+  exact ⟨eq.trans (orderKey_count ds),next⟩
+
 end Packing

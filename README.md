@@ -337,9 +337,28 @@ def trial (solve : Domains → DomainTable → Nat × DomainTable) (n : Nat) :=
 #eval [normalizedRun,symmetricRun].map fun solve => trial solve 4
 ```
 
+### Order-independent counting
+
+Packing.swap_domains exchanges two adjacent tile lists using finite sums, distance symmetry and commuting filters. Packing.domain_permutation extends the result to all permutations. Packing.orderKey_count validates sorting both levels while retaining repeated choices. This key is separate from squareKey.
+
+Four queries for side 9 returned 281,571 each. The ordinary table accumulated 1,994 entries and the sorted table accumulated 499. These are entry counts across repeated queries.
+
+```lean
+import Atlas.Packing
+open Packing
+def trialOrder (solve : Domains → DomainTable → Nat × DomainTable) (n : Nat) :=
+  let ds := initialDomains n
+  let r := [ds,ds.reverse,ds.map List.reverse,ds.reverse.map List.reverse].foldl
+    (fun (acc : List Nat × DomainTable) d =>
+      let (a,t) := solve d acc.2
+      (a :: acc.1,t)) ([],∅)
+  (r.1,r.2.size)
+#eval [runDomains,orderedRun].map fun solve => trialOrder solve 4
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,706 nonblank lines and 687 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,852 nonblank lines and 706 theorem declarations including private lemmas.
 
 ```sh
 lake build
