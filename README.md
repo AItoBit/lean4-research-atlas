@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Positive equality classified by five vertices of degree two | How much can be saved at larger deficits? |
+| Graphs | Certified search for a two-edit saving or global equality | Can the guaranteed saving grow with the deficit? |
 
 ### A first joint project — certified packing search
 
@@ -536,9 +536,24 @@ For necessity, choose an edge among the k edges outside a maximum neighborhood. 
 
 For sufficiency, any partition into parts of sizes a and b has at most twice the smaller part size in crossing edges. If t edges cross, the cost is 5 + ab − 2t. Checking the six possible part sizes gives at least three. Extremal.beyond_one_saving guarantees a cost at most 3k−1 for k ≥ 2.
 
+### Finding a saving of at least two
+
+Extremal.local_global_iff proves that checking all maximum-degree neighborhood cuts suffices to decide whether the global optimum equals 3k. For each such cut the saving is 2L + 3B. A strictly positive saving must be at least two. Consequently Extremal.two_edit_witness guarantees a maximum-degree vertex giving a cut of cost at most 3k−2 whenever k ≥ 2.
+
+Extremal.findSaving scans vertices in list order. A returned vertex supplies a certified cut by saving_sound. Under symmetry and triangle-freeness, no_saving_iff proves that returning none certifies global equality. The search need not minimize the edit count when it succeeds.
+
+```lean
+import Atlas.Extremal
+open Extremal
+#eval findSaving pentagon five
+-- none
+#eval findSaving (fun _ _ => false) [0,1,2,3]
+-- some 0
+```
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,792 nonblank lines and 934 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 8,882 nonblank lines and 951 theorem declarations including private lemmas.
 
 ```sh
 lake build
