@@ -6275,7 +6275,7 @@ theorem tie_length_bound (xs : List PrizeDisk) (ds : List Nat) (m : Nat)
     (floorSize : ∀ d ∈ ds, ∀ k, WinningSize xs d k → m ≤ k) :
     ds.length + m ≤ max 4 m := by
   induction ds generalizing m with
-  | nil => simp
+  | nil => simp; omega
   | cons d ds ih =>
     obtain ⟨before,rest⟩ := List.pairwise_cons.mp ordered
     obtain ⟨i,j,lt,a,b⟩ := ties d (by simp)
