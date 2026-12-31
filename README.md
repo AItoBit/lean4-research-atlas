@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Growing checkpoints preserve outputs across successive repairs | Can repeated prefix copying be avoided? |
+| Primes | A persistent log assembles verified repairs in linear traversal work | Can the log roll back to a chosen verified position? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -207,9 +207,15 @@ The function extendRow joins a saved checkpoint to the verified prefix of a new 
 
 The function repairSequence accepts a list of replacement suffixes. Each starts at the current unresolved position. Theorem sequence_verified proves that the concatenation of the accepted parts passes the original verifier and returns the accumulated output. Unresolved data are not included. The caller must track completeness separately. The current representation can copy old prefixes during append.
 
+### Building a repair log
+
+The function logRepairs prepends nonempty verified pieces and skips immediate failures. The function flattenLog restores chronological order by appending each older piece in front of the accumulated suffix. Theorem log_equivalent identifies the resulting checkpoint with repairSequence, including all inputs, claims and outputs.
+
+The traversal model counts entries in left operands of list append across the three lists. With n equal pieces of size s, repeated prefix appends cost s n(n-1)/2 entries. Flattening the log once costs s n entries. For 100 pieces of size five these counts are 24750 and 500. The model excludes verification, log management, allocation and elapsed time.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,384 nonblank lines and 533 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,511 nonblank lines and 549 theorem declarations including private lemmas.
 
 ```sh
 lake build

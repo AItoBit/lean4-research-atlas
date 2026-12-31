@@ -4667,5 +4667,155 @@ theorem sequence_monotone (state : RowCheckpoint table) (attempts : List ClaimRo
   rw [a,c,List.length_append,List.length_append]
   omega
 
+abbrev RepairLog (table : Array Nat) := List (RowCheckpoint table)
+
+def flattenLog (log : RepairLog table) : RowCheckpoint table :=
+  log.foldl (fun acc piece => joinRows piece acc) (emptyRow table)
+
+theorem fold_suffix (log : RepairLog table) (suffixRow : RowCheckpoint table) :
+    log.foldl (fun acc piece => joinRows piece acc) suffixRow =
+      joinRows (flattenLog log) suffixRow := by
+  induction log generalizing suffixRow with
+  | nil => exact (join_empty suffixRow).2.symm
+  | cons piece rest ih =>
+    rw [List.foldl_cons,ih]
+    have eq : flattenLog (piece :: rest) = joinRows (flattenLog rest) piece := by
+      unfold flattenLog
+      rw [List.foldl_cons,(join_empty piece).1]
+      exact ih piece
+    rw [eq,join_assoc]
+
+theorem flatten_cons (piece : RowCheckpoint table) (log : RepairLog table) :
+    flattenLog (piece :: log) = joinRows (flattenLog log) piece := by
+  unfold flattenLog
+  rw [List.foldl_cons,(join_empty piece).1]
+  exact fold_suffix log piece
+
+def recordPart (log : RepairLog table) (row : ClaimRow) : RepairLog table :=
+  let part := saveRow table row.candidates row.claims
+  if part.inputs.isEmpty then log else part :: log
+
+theorem empty_checkpoint (part : RowCheckpoint table) (empty : part.inputs = []) :
+    part = emptyRow table := by
+  have eq := claims_length (checkpoint_valid part)
+  rw [empty,List.length_nil] at eq
+  exact checkpoint_ext empty (List.eq_nil_of_length_eq_zero eq)
+
+theorem record_correct (log : RepairLog table) (row : ClaimRow) :
+    flattenLog (recordPart log row) =
+      extendRow (flattenLog log) row.candidates row.claims := by
+  unfold recordPart extendRow
+  dsimp only
+  split
+  next h =>
+    have empty := empty_checkpoint _ (List.isEmpty_iff.mp h)
+    rw [empty,(join_empty _).1]
+  next => exact flatten_cons _ _
+
+def logRepairs (log : RepairLog table) (attempts : List ClaimRow) :=
+  attempts.foldl recordPart log
+
+theorem log_equivalent (log : RepairLog table) (attempts : List ClaimRow) :
+    flattenLog (logRepairs log attempts) = repairSequence (flattenLog log) attempts := by
+  induction attempts generalizing log with
+  | nil => rfl
+  | cons row rest ih =>
+    change flattenLog (logRepairs (recordPart log row) rest) = _
+    rw [ih,record_correct,repairSequence]
+
+theorem log_append (log : RepairLog table) (as bs : List ClaimRow) :
+    logRepairs log (as ++ bs) = logRepairs (logRepairs log as) bs := by
+  exact List.foldl_append
+
+theorem log_bound (log : RepairLog table) (attempts : List ClaimRow) :
+    (logRepairs log attempts).length ≤ log.length + attempts.length := by
+  induction attempts generalizing log with
+  | nil => simp [logRepairs]
+  | cons row rest ih =>
+    change (logRepairs (recordPart log row) rest).length ≤ _
+    have bound := ih (recordPart log row)
+    have step : (recordPart log row).length ≤ log.length + 1 := by
+      unfold recordPart
+      dsimp only
+      split <;> simp
+    rw [List.length_cons]
+    omega
+
+theorem log_failed_first (log : RepairLog table)
+    (hit : diagnoseRow table xs cs = some (0,f)) :
+    recordPart log ⟨xs,cs⟩ = log := by
+  simp [recordPart,(saveRow_failed hit).1]
+
+theorem log_nonempty_tail (log : RepairLog table) (row : ClaimRow)
+    (accepted : (saveRow table row.candidates row.claims).inputs ≠ []) :
+    (recordPart log row).tail = log := by
+  simp [recordPart,List.isEmpty_iff,accepted]
+
+def payloadSize (part : RowCheckpoint table) : Nat :=
+  part.inputs.length + part.claims.length + part.output.length
+
+theorem payload_join (a b : RowCheckpoint table) :
+    payloadSize (joinRows a b) = payloadSize a + payloadSize b := by
+  simp only [payloadSize,joinRows,List.length_append]
+  omega
+
+theorem payload_bounds (a : RowCheckpoint table) :
+    2*a.inputs.length ≤ payloadSize a ∧ payloadSize a ≤ 3*a.inputs.length := by
+  have eq := claims_length (checkpoint_valid a)
+  have out := ((indexed_spec _ _ _ _).mp a.certified).2
+  rw [markBlock_filter] at out
+  have le : a.output.length ≤ a.inputs.length := by
+    rw [out]
+    exact List.length_filter_le _ _
+  unfold payloadSize
+  omega
+
+def flattenWork (log : RepairLog table) : Nat :=
+  (log.map payloadSize).sum
+
+theorem flatten_work_exact (log : RepairLog table) :
+    flattenWork log = payloadSize (flattenLog log) := by
+  induction log with
+  | nil => rfl
+  | cons piece rest ih =>
+    rw [flatten_cons,payload_join,← ih,flattenWork,List.map_cons,List.sum_cons,Nat.add_comm]
+    rfl
+
+theorem flatten_linear (log : RepairLog table) :
+    flattenWork log ≤ 3*(flattenLog log).inputs.length := by
+  rw [flatten_work_exact]
+  exact (payload_bounds _).2
+
+def prefixWork (initial : Nat) : List Nat → Nat
+  | [] => 0
+  | size :: more => initial + prefixWork (initial+size) more
+
+theorem prefix_shift (initial extra : Nat) (sizes : List Nat) :
+    prefixWork (initial+extra) sizes = prefixWork initial sizes + sizes.length * extra := by
+  induction sizes generalizing initial with
+  | nil => simp [prefixWork]
+  | cons size rest ih =>
+    rw [prefixWork,prefixWork,show initial+extra+size = initial+size+extra by omega,
+      ih,List.length_cons,Nat.succ_mul]
+    omega
+
+theorem equal_piece_work (n size : Nat) :
+    2 * prefixWork 0 (List.replicate n size) + n*size = n*n*size := by
+  induction n with
+  | zero => simp [prefixWork]
+  | succ k ih =>
+    rw [List.replicate_succ,prefixWork,prefix_shift,List.length_replicate]
+    rw [Nat.succ_mul k size,Nat.succ_mul k (k+1),Nat.mul_succ k k,
+        Nat.add_mul,Nat.add_mul,Nat.succ_mul k size]
+    omega
+
+theorem log_replicate (piece : RowCheckpoint table) (n : Nat) :
+    flattenWork (List.replicate n piece) = n * payloadSize piece := by
+  induction n with
+  | zero => simp [flattenWork]
+  | succ k ih =>
+    rw [List.replicate_succ,flattenWork,List.map_cons,List.sum_cons,Nat.succ_mul]
+    exact (congrArg (payloadSize piece + ·) ih).trans (Nat.add_comm _ _)
+
 end PartialRows
 end Primes
