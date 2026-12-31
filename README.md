@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Sharp reward stability and convexity under uniform bonuses | Which bonus forces maximum cardinality? |
+| Geometry | Exact integer bonus forcing every optimum to have maximum size | Can a table of best rewards by size replace candidate enumeration? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -735,9 +735,15 @@ Allow each record to be replaced at the same rational location with a loss of at
 
 The proof adds a uniform bonus t to every disk. Each feasible sublist contributes its original score plus its length times t. The optimum is the maximum of these affine functions, whose slopes lie between zero and four. Theorems `bonus_increment` and `bonus_convex` give the discrete increment bound and midpoint inequality. The theorem `bonus_size_mono` compares any optimal choices at two strictly ordered bonuses, even if an endpoint admits multiple winners.
 
+### When maximum cardinality becomes compulsory
+
+Let N be the greatest feasible size and W the largest original reward among choices of size N. A shorter choice of size k with reward R below W needs no bonus to lose. Otherwise its first strictly losing integer bonus is ⌊(R−W)/(N−k)⌋ + 1. Take the maximum of these requirements, using zero if there is no shorter choice.
+
+The theorem `forces_exact` proves that every optimum has size N exactly at or above this threshold. On this interval the optimal score is W + Nd. The threshold is at most the unbonused optimum minus W plus one. For a center worth ten competing against four unit corners, the two options tie at bonus two. The threshold is three. If the empty selection is the only feasible choice, the threshold is zero.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,118 nonblank lines and 1,263 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,228 nonblank lines and 1,274 theorem declarations including private lemmas.
 
 ```sh
 lake build

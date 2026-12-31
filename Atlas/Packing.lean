@@ -5498,4 +5498,131 @@ theorem sharp_reward_change (w d : Nat) :
     obtain ⟨p,hp,rfl⟩ := List.mem_map.mp ha
     exact ⟨(p,w+d),List.mem_map_of_mem hp,rfl,by change w ≤ w+d+d; omega⟩
 
+def maxCount (xs : List PrizeDisk) := (longestChoice (prizeChoices xs)).length
+
+def fullChoices (xs : List PrizeDisk) :=
+  (prizeChoices xs).filter (fun ys => decide (ys.length = maxCount xs))
+
+def fullReward (xs : List PrizeDisk) := prize (richest (fullChoices xs))
+
+theorem count_attained (xs : List PrizeDisk) :
+    longestChoice (prizeChoices xs) ∈ prizeChoices xs := by
+  rcases longest_member (prizeChoices xs) with h | h
+  · rw [h,prize_choices]
+    exact ⟨List.nil_sublist _,by simp [prizeValid,fractionValid]⟩
+  · exact h
+
+theorem full_attained (xs : List PrizeDisk) :
+    ∃ ys ∈ prizeChoices xs, ys.length = maxCount xs ∧ prize ys = fullReward xs := by
+  have mem : longestChoice (prizeChoices xs) ∈ fullChoices xs :=
+    List.mem_filter.mpr ⟨count_attained xs,decide_eq_true rfl⟩
+  obtain ⟨either,bound⟩ := richest_spec (fullChoices xs)
+  rcases either with empty | won
+  · refine ⟨_,count_attained xs,rfl,?_⟩
+    have le := bound _ mem
+    unfold fullReward
+    rw [empty] at le ⊢
+    exact Nat.le_antisymm le (Nat.zero_le _)
+  · obtain ⟨m,e⟩ := List.mem_filter.mp won
+    exact ⟨_,m,of_decide_eq_true e,rfl⟩
+
+theorem full_bound {xs ys : List PrizeDisk} (mem : ys ∈ prizeChoices xs)
+    (len : ys.length = maxCount xs) : prize ys ≤ fullReward xs :=
+  (richest_spec (fullChoices xs)).2 ys (List.mem_filter.mpr ⟨mem,decide_eq_true len⟩)
+
+def neededBonus (n w : Nat) (ys : List PrizeDisk) :=
+  if ys.length < n ∧ w ≤ prize ys then (prize ys - w) / (n - ys.length) + 1 else 0
+
+theorem needed_iff (n w d : Nat) (ys : List PrizeDisk) :
+    neededBonus n w ys ≤ d ↔
+      (ys.length < n → prize ys + ys.length*d < w + n*d) := by
+  unfold neededBonus
+  by_cases lt : ys.length < n
+  · have mul := Nat.mul_le_mul_right d (Nat.le_of_lt lt)
+    by_cases le : w ≤ prize ys
+    · rw [if_pos ⟨lt,le⟩,show ∀ z : Nat, z + 1 ≤ d ↔ z < d from fun _ => Iff.rfl,Nat.div_lt_iff_lt_mul (by omega),
+        Nat.mul_comm d (n-ys.length),Nat.sub_mul]
+      omega
+    · rw [if_neg (by omega)]
+      omega
+  · rw [if_neg (by omega)]
+    omega
+
+def bonusThreshold (xs : List PrizeDisk) :=
+  (prizeChoices xs).foldr (fun ys t => max (neededBonus (maxCount xs) (fullReward xs) ys) t) 0
+
+theorem max_fold_iff {α : Type} (f : α → Nat) (rows : List α) (d : Nat) :
+    rows.foldr (fun x t => max (f x) t) 0 ≤ d ↔ ∀ x ∈ rows, f x ≤ d := by
+  induction rows with
+  | nil => simp
+  | cons a xs ih =>
+    rw [List.foldr_cons,List.forall_mem_cons,← ih]
+    omega
+
+theorem threshold_iff (xs : List PrizeDisk) (d : Nat) :
+    bonusThreshold xs ≤ d ↔ ∀ ys ∈ prizeChoices xs, ys.length < maxCount xs →
+      prize ys + ys.length*d < fullReward xs + maxCount xs*d := by
+  unfold bonusThreshold
+  rw [max_fold_iff (neededBonus (maxCount xs) (fullReward xs))]
+  simp only [needed_iff]
+
+theorem full_lower (xs : List PrizeDisk) (d : Nat) :
+    fullReward xs + maxCount xs*d ≤ bonusValue xs d := by
+  obtain ⟨ys,mem,sz,val⟩ := full_attained xs
+  obtain ⟨sub,ok⟩ := (prize_choices _ _).mp mem
+  rw [← val,← sz]
+  exact bonus_lower sub ok d
+
+def ForcesFull (xs : List PrizeDisk) (d : Nat) : Prop :=
+  ∀ ys ∈ prizeChoices xs, prize ys + ys.length*d = bonusValue xs d →
+    ys.length = maxCount xs
+
+theorem forces_exact (xs : List PrizeDisk) (d : Nat) :
+    ForcesFull xs d ↔ bonusThreshold xs ≤ d := by
+  rw [threshold_iff]
+  constructor
+  · intro force ys mem lt
+    obtain ⟨zs,sub,ok,_,eq⟩ := bonus_witness xs d
+    have mz := (prize_choices _ _).mpr ⟨sub,ok⟩
+    have sz := force zs mz eq.symm
+    have upper := full_bound mz sz
+    obtain ⟨sy,vy⟩ := (prize_choices _ _).mp mem
+    have le := bonus_lower sy vy d
+    have ne : prize ys + ys.length*d ≠ bonusValue xs d :=
+      fun tie => Nat.ne_of_lt lt (force ys mem tie)
+    rw [sz] at eq
+    omega
+  · intro strict ys mem eq
+    have le : ys.length ≤ maxCount xs := longest_bound mem
+    by_cases lt : ys.length < maxCount xs
+    · have h := strict ys mem lt
+      have := full_lower xs d
+      omega
+    · omega
+
+theorem bonus_linear {xs : List PrizeDisk} {d : Nat} (h : bonusThreshold xs ≤ d) :
+    bonusValue xs d = fullReward xs + maxCount xs*d := by
+  obtain ⟨ys,sub,ok,_,eq⟩ := bonus_witness xs d
+  have mem := (prize_choices _ _).mpr ⟨sub,ok⟩
+  have sz := (forces_exact xs d).mpr h ys mem eq.symm
+  have upper := full_bound mem sz
+  have lower := full_lower xs d
+  rw [sz] at eq
+  omega
+
+theorem threshold_upper (xs : List PrizeDisk) :
+    bonusThreshold xs ≤ prize (prizeRepair xs) - fullReward xs + 1 := by
+  apply (threshold_iff _ _).mpr
+  intro ys mem lt
+  obtain ⟨sub,ok⟩ := (prize_choices _ _).mp mem
+  have := prize_optimal sub ok
+  have bound := Nat.mul_le_mul_right (prize (prizeRepair xs) - fullReward xs + 1) lt
+  rw [Nat.succ_mul] at bound
+  omega
+
+theorem bonus_tie_boundary :
+    let xs := ((⟨(2,2),1,by decide⟩,10) : PrizeDisk) :: uniformCorners 1
+    bonusThreshold xs = 3 ∧ bonusValue xs 2 = 12 ∧ bonusValue xs 3 = 16 := by
+  decide
+
 end Packing
