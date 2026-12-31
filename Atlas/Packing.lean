@@ -5267,7 +5267,7 @@ theorem prize_nodup {xs : List PrizeDisk} (ok : prizeValid xs) : xs.Nodup := by
 
 theorem subset_reorder {α : Type} [DecidableEq α] {xs ys : List α}
     (nd : xs.Nodup) (sub : xs ⊆ ys) :
-    ∃ zs, zs.Sublist ys ∧ zs.Perm xs := by
+    ∃ zs : List α, zs.Sublist ys ∧ zs.Perm xs := by
   induction xs generalizing ys with
   | nil => exact ⟨[],List.nil_sublist _,List.Perm.refl _⟩
   | cons a xs ih =>
