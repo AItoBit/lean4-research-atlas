@@ -2680,4 +2680,145 @@ theorem depth_strict (k : Nat) :
   exact ⟨(e k).mpr (by omega),fail,failed_probe _ _ fail⟩
 
 end SeatThreshold
+def capacityLabel {α : Type} (label : Point → α) : Prop :=
+  ∀ p q, separated 1 p q → label p ≠ label q
+
+def confined {α : Type} (label : Point → α) (pool : List α) (ds : Domains) : Prop :=
+  ∀ xs ∈ ds, ∀ p ∈ xs, label p ∈ pool
+
+theorem confined_after {α : Type} [DecidableEq α] {label : Point → α}
+    (safe : capacityLabel label) {pool : List α} {ds : Domains}
+    (h : confined label pool ds) (p : Point) :
+    confined label (pool.erase (label p)) (restrictAfter p ds) := by
+  intro ys hy q hq
+  obtain ⟨xs,hx,rfl⟩ := List.mem_map.mp hy
+  obtain ⟨mem,sep⟩ := List.mem_filter.mp hq
+  have ok := of_decide_eq_true sep
+  exact (List.mem_erase_of_ne (safe q p ok)).mpr (h xs hx q mem)
+
+theorem capacity_prefix {α : Type} [DecidableEq α] {label : Point → α}
+    (safe : capacityLabel label) (ds tail : Domains) (pool : List α)
+    (h : confined label pool ds) (short : pool.length < ds.length) :
+    domainCount (ds ++ tail) = 0 := by
+  generalize len : ds.length = n
+  induction n generalizing ds pool tail with
+  | zero => omega
+  | succ n ih =>
+    cases ds with
+    | nil => simp at short
+    | cons xs ds =>
+      rw [List.cons_append,domainCount]
+      apply weight_zero
+      intro p hp
+      have mem := h xs (by simp) p hp
+      have rest : confined label pool ds := fun ys hy => h ys (by simp [hy])
+      rw [restrictAfter,List.map_append]
+      apply ih _ (restrictAfter p tail) _ (confined_after safe rest p)
+      case len => simpa [restrictAfter] using len
+      simp only [restrictAfter,List.length_map]
+      have pos := List.length_pos_of_mem mem
+      rw [List.length_erase_of_mem mem]
+      rw [List.length_cons] at short
+      omega
+
+theorem capacity_sublist {α : Type} [DecidableEq α] {label : Point → α}
+    (safe : capacityLabel label) {ds selected : Domains} (sub : selected.Sublist ds)
+    (pool : List α) (h : confined label pool selected) (short : pool.length < selected.length) :
+    domainCount ds = 0 := by
+  obtain ⟨tail,perm⟩ := sub.exists_perm_append
+  rw [domain_permutation perm]
+  exact capacity_prefix safe selected tail pool h short
+
+def trapped {α : Type} [DecidableEq α] (label : Point → α) (pool : List α) (ds : Domains) :=
+  ds.filter fun xs => xs.all fun p => decide (label p ∈ pool)
+
+theorem trapped_confined {α : Type} [DecidableEq α] (label : Point → α)
+    (pool : List α) (ds : Domains) : confined label pool (trapped label pool ds) := by
+  intro xs hx p hp
+  exact of_decide_eq_true (List.all_eq_true.mp (List.mem_filter.mp hx).2 p hp)
+
+theorem trapped_full {α : Type} [DecidableEq α] {label : Point → α} {pool : List α}
+    {ds : Domains} (h : confined label pool ds) : trapped label pool ds = ds := by
+  apply List.filter_eq_self.mpr
+  intro xs hx
+  exact List.all_eq_true.mpr (fun p hp => decide_eq_true (h xs hx p hp))
+
+def overloaded {α : Type} [DecidableEq α] (label : Point → α) (pool : List α)
+    (ds : Domains) := decide (pool.length < (trapped label pool ds).length)
+
+theorem overload_zero {α : Type} [DecidableEq α] {label : Point → α}
+    (safe : capacityLabel label) {pool : List α} {ds : Domains}
+    (h : overloaded label pool ds = true) : domainCount ds = 0 :=
+  capacity_sublist safe List.filter_sublist pool (trapped_confined label pool ds)
+    (of_decide_eq_true h)
+
+theorem necessary_capacity {α : Type} [DecidableEq α] {label : Point → α}
+    (safe : capacityLabel label) {ds : Domains} (pos : 0 < domainCount ds) (pool : List α) :
+    (trapped label pool ds).length ≤ pool.length := by
+  apply Nat.le_of_not_gt
+  intro h
+  have e := overload_zero safe (pool:=pool) (ds:=ds) (decide_eq_true h)
+  omega
+
+theorem point_capacity : capacityLabel (id : Point → Point) := by
+  intro p q sep eq
+  change p = q at eq
+  subst q
+  simp [separated,sqDist] at sep
+
+def blockLabel (origin p : Point) : Point :=
+  ((p.1-origin.1)/2,(p.2-origin.2)/2)
+
+theorem block_capacity (origin : Point) : capacityLabel (blockLabel origin) := by
+  intro p q sep eq
+  simp only [blockLabel,Prod.mk.injEq] at eq
+  have gap := (unit_gap p q).mp sep
+  omega
+
+theorem witness_overload (k : Nat) :
+    overloaded id (seatLine (k+2)) (depthWitness k) = true := by
+  have h : confined id (seatLine (k+2)) (depthWitness k) := by
+    intro xs hx p hp
+    have e := (List.mem_replicate.mp hx).2
+    exact e ▸ hp
+  rw [overloaded,trapped_full h]
+  simp [seatLine,depthWitness]
+
+theorem depth_bypass (k : Nat) :
+    viable k (depthWitness k) = true ∧ overloaded id (seatLine (k+2)) (depthWitness k) = true :=
+  ⟨(depth_strict k).1,witness_overload k⟩
+
+def capacityRun {α : Type} [DecidableEq α] (label : Point → α) (pools : List (List α))
+    (ds : Domains) (t : DomainTable) : Nat × DomainTable :=
+  if pools.any (fun pool => overloaded label pool ds) then (0,t)
+  else supportedRun ds t
+
+theorem capacityRun_correct {α : Type} [DecidableEq α] {label : Point → α}
+    (safe : capacityLabel label) (pools : List (List α)) (ds : Domains)
+    {t : DomainTable} (ht : consistent t) :
+    (capacityRun label pools ds t).1 = domainCount ds ∧
+    consistent (capacityRun label pools ds t).2 := by
+  unfold capacityRun
+  split
+  · next hit =>
+      obtain ⟨pool,_,over⟩ := List.any_eq_true.mp hit
+      exact ⟨(overload_zero safe over).symm,ht⟩
+  · exact supportedRun_correct ds ht
+
+theorem bypass_table (k : Nat) (t : DomainTable) :
+    capacityRun id [seatLine (k+2)] (depthWitness k) t = (0,t) := by
+  simp [capacityRun,witness_overload]
+
+def crowdedRows : Domains :=
+  List.replicate 3 [(0,0),(1,0),(4,0),(5,0)] ++ [[(8,0),(10,0)]]
+
+theorem local_bottleneck :
+    passesSupport crowdedRows = true ∧
+    overloaded (blockLabel (0,0)) [(0,0),(2,0),(4,0),(5,0)] crowdedRows = false ∧
+    overloaded (blockLabel (0,0)) [(0,0),(2,0)] crowdedRows = true := by
+  decide
+
+theorem crowded_zero : domainCount crowdedRows = 0 :=
+  overload_zero (block_capacity (0,0)) local_bottleneck.2.2
+
 end Packing

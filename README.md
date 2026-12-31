@@ -426,9 +426,17 @@ Packing.seat_threshold gives the exact threshold for n+2 identical lists contain
 
 Packing.depth_strict specializes this argument to k+3 lists on the same k+2 odd lattice positions. For every natural k the probe passes at k, fails at k+1 and the exact count is zero. This concerns the abstract domain solver. The repeated lists need not arise from disjoint tiles in an actual square.
 
+### Local capacity certificates
+
+Packing.capacity_sublist proves a necessary condition for any selected sublist. Label points so compatible choices have distinct labels. If every option in the selected lists belongs to a pool of fewer labels than lists, the entire instance has zero solutions. Both point identity and shifted two-by-two integer blocks satisfy the label condition.
+
+In Packing.crowdedRows three lists share x coordinates 0, 1, 4 and 5, while a fourth offers 8 and 10. All y coordinates are zero. Local support passes and four blocks cover the four lists. The first three lists can only use blocks 0 and 2, proving impossibility. Packing.bypass_table also rejects every depth witness before search when given its seat pool.
+
+Packing.capacityRun_correct verifies the solver for any supplied collection of pools. Missing a useful pool simply leaves the decision to the support and counting stages.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,729 nonblank lines and 824 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,848 nonblank lines and 839 theorem declarations including private lemmas.
 
 ```sh
 lake build
