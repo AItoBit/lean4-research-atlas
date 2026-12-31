@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Resumable prime search with exact window counts | Can adjacent windows share the base prime list? |
+| Primes | Cached prime-window search agrees with selection by rank | How many candidate positions enter the cache across successive windows? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -135,9 +135,15 @@ The function resumePrime starts at s at least two with a zero-based index i. Its
 
 For answer p, streaming_cost gives exactly floor(log2 p) windows containing 2^(floor(log2 p)+1) - 2 candidate positions in total. For index 999 the answer is 7919, reached after 12 windows covering 8190 positions. The count excludes generating the base primes, which is repeated for each window. It does not measure runtime.
 
+### Growing the base prime cache
+
+The alternative cachedPrime keeps the primes through floor(sqrt(s)) at the start of a window. Before sieving [s, 2s), it extends that list through floor(sqrt(2s)). For s at least two this endpoint is at most s. The previous base therefore suffices to sieve just the new candidate positions. Theorem extendBase_correct proves exact list equality, including order. The cache stores a proof of this invariant alongside its data.
+
+Theorem cachedPrime_correct identifies the result with nthPrime at every index. Appending a list can still copy its prefix, so this is a correctness result without a wall-clock speed claim.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,775 nonblank lines and 370 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,855 nonblank lines and 379 theorem declarations including private lemmas.
 
 ```sh
 lake build

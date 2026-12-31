@@ -2812,4 +2812,100 @@ theorem streaming_cost (i : Nat) :
   rw [size] at run
   exact run
 
+def frontier (s : Nat) := shortRoot s 2 + 1
+
+theorem frontier_two {s : Nat} (lo : 2 ≤ s) : 2 ≤ frontier s := by
+  have one := (floorRoot_le_iff s 1 (by decide : 0 < 2)).mpr (by simp; omega)
+  rw [frontier,short_correct s (by decide : 0 < 2)]
+  omega
+
+theorem frontier_mono {a b : Nat} (le : a ≤ b) : frontier a ≤ frontier b := by
+  unfold frontier
+  rw [short_correct a (by decide : 0 < 2),short_correct b (by decide : 0 < 2)]
+  exact Nat.succ_le_succ (floorRoot_mono le (by decide))
+
+theorem frontier_double {s : Nat} (lo : 2 ≤ s) : frontier (s+s) ≤ s+1 := by
+  have sq := (short_spec (s+s) (by decide : 0 < 2)).1
+  let r := shortRoot (s+s) 2
+  have small : r ≤ s := by
+    by_cases large : s < r
+    · have h := Nat.mul_le_mul_right r (by omega : 2 ≤ r)
+      rw [Nat.two_mul] at h
+      rw [Nat.pow_two] at sq
+      change r*r ≤ s+s at sq
+      omega
+    · omega
+  exact Nat.succ_le_succ small
+
+theorem base_prefix {s : Nat} (lo : 2 ≤ s) :
+    basePrimes s = (List.range (frontier s)).filter prime := by
+  have h := frontier_two lo
+  unfold frontier at *
+  rw [basePrimes,primes_prefix,show shortRoot s 2 - 1 + 2 = shortRoot s 2 + 1 by omega]
+
+def extendBase (s : Nat) (old : List Nat) :=
+  old ++ segment old (frontier s) (frontier (s+s) - frontier s)
+
+theorem extendBase_correct {s : Nat} (lo : 2 ≤ s) :
+    extendBase s (basePrimes s) = basePrimes (s+s) := by
+  let start := frontier s
+  let len := frontier (s+s) - start
+  have low : 2 ≤ start := frontier_two lo
+  have mono := frontier_mono (by omega : s ≤ s+s)
+  have last : start+len = frontier (s+s) := by unfold len start; omega
+  have small := frontier_double lo
+  have same : segment (basePrimes s) start len = window start len := by
+    rw [segment_correct low (by omega),window,segment_correct low (by omega)]
+  change basePrimes s ++ segment (basePrimes s) start len = _
+  rw [same,base_prefix lo,window_prefix low,base_prefix (by omega : 2 ≤ s+s),last]
+
+structure PrimeCache (s : Nat) where
+  primes : List Nat
+  valid : primes = basePrimes s
+
+def PrimeCache.grow {s : Nat} (cache : PrimeCache s) (lo : 2 ≤ s) : PrimeCache (s+s) :=
+  ⟨extendBase s cache.primes,by rw [cache.valid,extendBase_correct lo]⟩
+
+def PrimeCache.read {s : Nat} (cache : PrimeCache s) (lo : 2 ≤ s) :=
+  segment (cache.grow lo).primes s s
+
+theorem PrimeCache.read_eq {s : Nat} (cache : PrimeCache s) (lo : 2 ≤ s) :
+    cache.read lo = window s s := by
+  rw [PrimeCache.read,(cache.grow lo).valid,window]
+
+theorem cached_progress {s i : Nat} (lo : 2 ≤ s) (cache : PrimeCache s)
+    (miss : (segment (cache.grow lo).primes s s)[i]? = none) :
+    rankBound (primeBelow (s+s) + (i-(segment (cache.grow lo).primes s s).length)) - (s+s) <
+      rankBound (primeBelow s+i) - s := by
+  rw [(cache.grow lo).valid] at miss ⊢
+  exact window_progress lo miss
+
+def cachedSearch (s i : Nat) (lo : 2 ≤ s) (cache : PrimeCache s) : Nat :=
+  let next := cache.grow lo
+  let part := segment next.primes s s
+  match _h : part[i]? with
+  | some p => p
+  | none => cachedSearch (s+s) (i-part.length) (by omega) next
+termination_by rankBound (primeBelow s+i) - s
+decreasing_by exact cached_progress lo cache _h
+
+theorem cachedSearch_eq (s i : Nat) (lo : 2 ≤ s) (cache : PrimeCache s) :
+    cachedSearch s i lo cache = resumePrime s i lo := by
+  rw [cachedSearch,resumePrime]
+  have part : segment (cache.grow lo).primes s s = window s s := cache.read_eq lo
+  rw [part]
+  cases h : (window s s)[i]? with
+  | some p => rfl
+  | none => exact cachedSearch_eq (s+s) (i-(window s s).length) (by omega) (cache.grow lo)
+termination_by rankBound (primeBelow s+i) - s
+decreasing_by
+  rename_i miss
+  exact window_progress lo miss
+
+def cachedPrime (i : Nat) := cachedSearch 2 i (by decide) ⟨basePrimes 2,rfl⟩
+
+theorem cachedPrime_correct (i : Nat) : cachedPrime i = nthPrime i := by
+  rw [cachedPrime,cachedSearch_eq]
+  exact streaming_correct i
+
 end Primes
