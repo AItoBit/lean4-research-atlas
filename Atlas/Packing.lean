@@ -7471,4 +7471,118 @@ theorem RunTree.prune_winners (t : RunTree) (d : Nat) :
     blockWinners t.prune d = blockWinners t.input d := by
   rw [t.prune_correct,prepare_winners]
 
+def OneCenter (xs : List PrizeDisk) : Prop :=
+  ∀ a ∈ xs, ∀ b ∈ xs, diskKey a = diskKey b
+
+def ApartCenters (xs ys : List PrizeDisk) : Prop :=
+  ∀ a ∈ xs, ∀ b ∈ ys, diskKey a ≠ diskKey b
+
+def CenterGroups : List (List PrizeDisk) → Prop
+  | [] => True
+  | xs::gs => OneCenter xs ∧ ApartCenters xs gs.flatten ∧ CenterGroups gs
+
+def peakScan : List PrizeDisk → Nat × Nat
+  | [] => (0,0)
+  | a::xs =>
+    let r := peakScan xs
+    (max a.2 r.1,r.2+1)
+
+def tieScan (v : Nat) : List PrizeDisk → List PrizeDisk × Nat
+  | [] => ([],0)
+  | a::xs =>
+    let r := tieScan v xs
+    (if v ≤ a.2 then a::r.1 else r.1,r.2+1)
+
+theorem peakScan_spec (xs : List PrizeDisk) (v : Nat) :
+    (peakScan xs).1 ≤ v ↔ ∀ a ∈ xs, a.2 ≤ v := by
+  induction xs with
+  | nil => simp [peakScan]
+  | cons a xs ih => simp [peakScan,Nat.max_le,ih]
+
+theorem peakScan_cost (xs : List PrizeDisk) : (peakScan xs).2 = xs.length := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih => simp [peakScan,ih]
+
+theorem tieScan_spec (v : Nat) (xs : List PrizeDisk) :
+    (tieScan v xs).1 = xs.filter (fun a => decide (v ≤ a.2)) ∧
+    (tieScan v xs).2 = xs.length := by
+  induction xs with
+  | nil => exact ⟨rfl,rfl⟩
+  | cons a xs ih =>
+    by_cases h : v ≤ a.2 <;> simp [tieScan,List.filter,h,ih.1,ih.2]
+
+theorem filter_agree {α : Type} (xs : List α) (f g : α → Bool)
+    (h : ∀ a ∈ xs, f a = g a) : xs.filter f = xs.filter g := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    have tail := ih (fun b hb => h b (List.mem_cons_of_mem _ hb))
+    simp only [List.filter,h a (by simp),tail]
+
+theorem center_scan_exact (xs : List PrizeDisk) (same : OneCenter xs) :
+    (tieScan (peakScan xs).1 xs).1 = elite xs := by
+  rw [(tieScan_spec _ _).1,elite]
+  apply filter_agree
+  intro a ha
+  apply Bool.eq_iff_iff.mpr
+  rw [decide_eq_true_eq,peakScan_spec,unbeaten_spec]
+  exact ⟨fun h b hb _ => h b hb,fun h b hb => h b hb (same b hb a ha)⟩
+
+theorem elite_apart (xs ys : List PrizeDisk) (apart : ApartCenters xs ys) :
+    elite (xs ++ ys) = elite xs ++ elite ys := by
+  unfold elite
+  rw [List.filter_append]
+  congr 1
+  · apply filter_agree
+    intro a ha
+    have e : unbeaten ys a = true := (unbeaten_spec _ _).mpr
+      (fun b hb key => False.elim (apart a ha b hb key.symm))
+    simp [unbeaten_append,e]
+  · apply filter_agree
+    intro b hb
+    have e : unbeaten xs b = true := (unbeaten_spec _ _).mpr
+      (fun a ha key => False.elim (apart a ha b hb key))
+    simp [unbeaten_append,e]
+
+def groupedScan : List (List PrizeDisk) → List PrizeDisk × Nat
+  | [] => ([],0)
+  | xs::gs =>
+    let p := peakScan xs
+    let t := tieScan p.1 xs
+    let r := groupedScan gs
+    (t.1 ++ r.1,p.2 + t.2 + r.2)
+
+theorem groupedScan_cost (gs : List (List PrizeDisk)) :
+    (groupedScan gs).2 = 2 * gs.flatten.length := by
+  induction gs with
+  | nil => rfl
+  | cons xs gs ih =>
+    simp only [groupedScan,peakScan_cost,(tieScan_spec _ _).2,ih,
+      List.flatten_cons,List.length_append]
+    omega
+
+theorem groupedScan_exact (gs : List (List PrizeDisk)) (ok : CenterGroups gs) :
+    (groupedScan gs).1 = elite gs.flatten := by
+  induction gs with
+  | nil => rfl
+  | cons xs gs ih =>
+    obtain ⟨same,apart,rest⟩ := ok
+    simp only [groupedScan,List.flatten_cons,center_scan_exact xs same,
+      ih rest,elite_apart xs _ apart]
+
+theorem groupedScan_winners (gs : List (List PrizeDisk)) (ok : CenterGroups gs) (d : Nat) :
+    winnersAt (groupedScan gs).1 d = winnersAt gs.flatten d := by
+  rw [groupedScan_exact gs ok,elite_winners]
+
+theorem groupedScan_savings (gs : List (List PrizeDisk)) (h : 2 < gs.flatten.length) :
+    (groupedScan gs).2 < gs.flatten.length * gs.flatten.length := by
+  rw [groupedScan_cost]
+  exact Nat.mul_lt_mul_of_pos_right h (by omega)
+
+theorem split_center_failure :
+    let p : FractionCenter := ⟨(1,1),1,by decide⟩
+    let gs : List (List PrizeDisk) := [[(p,1)],[(p,3)]]
+    (groupedScan gs).1 ≠ elite gs.flatten := by decide
+
 end Packing

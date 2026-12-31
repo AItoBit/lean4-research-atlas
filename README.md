@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Hierarchical filtering agrees with one global pass | Can sorted summaries reduce comparisons at joins? |
+| Geometry | Two reward comparisons per record for pregrouped centers | How can we certify the grouping step? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -835,9 +835,15 @@ At one center the left partition contains rewards 3 and 7, while the right conta
 
 Theorem `elite_cover` supplies a surviving witness for every input record. Consequently, every comparison against an outside record has the same outcome before and after local filtering. Theorem `prepare_partitions` lifts this observation to compressed blocks. By induction on the ordered tree, `RunTree.prune_correct` proves equality of the final block lists for hierarchical and single-pass preparation. Tree depth and partition boundaries can change freely while leaf order stays fixed.
 
+### Two passes over pregrouped records
+
+Assume every nonempty group contains records from one rational center and each center appears in only one group. For rewards [3, 7, 7] and [0, 0] at two centers, the first pass finds maxima 7 and 0. The second keeps both 7s and both zeros. The counter reports 10 reward comparisons for five records, versus 25 candidate pairs in a full square traversal.
+
+Theorem `groupedScan_cost` counts one comparison per maximum update and one per threshold test. This excludes forming and validating groups, list operations and the subsequent search for winners. The square benchmark counts all pairs, including self-pairs, without early exits. It is not a timing measurement. Theorem `groupedScan_winners` preserves the ordered winner list relative to the flattened groups. The example `split_center_failure` shows why a center split across groups can leave a dominated record in the output.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,846 nonblank lines and 1,433 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,943 nonblank lines and 1,444 theorem declarations including private lemmas.
 
 ```sh
 lake build
