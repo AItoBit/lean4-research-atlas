@@ -6855,4 +6855,105 @@ theorem million_copies :
     let b : PrizeDisk := (⟨(3,3),1,by decide⟩,5)
     blockWinners [(a,1000000),(b,1000000)] 0 = 1000000000000 := by decide
 
+def pushRun (x : PrizeDisk) (n : Nat) (bs : List DiskBlock) : List DiskBlock :=
+  if n = 0 then bs else
+    match bs with
+    | [] => [(x,n)]
+    | (y,m)::tail =>
+      if x = y then (x,n+m)::tail else (x,n)::(y,m)::tail
+
+def compactRuns : List DiskBlock → List DiskBlock
+  | [] => []
+  | (x,n)::bs => pushRun x n (compactRuns bs)
+
+theorem pushRun_expand (x : PrizeDisk) (n : Nat) (bs : List DiskBlock) :
+    expandBlocks (pushRun x n bs) = List.replicate n x ++ expandBlocks bs := by
+  by_cases z : n = 0
+  · simp [pushRun,z]
+  cases bs with
+  | nil => simp [pushRun,z,expandBlocks]
+  | cons b bs =>
+    obtain ⟨y,m⟩ := b
+    by_cases h : x = y
+    · subst y
+      simp [pushRun,z,expandBlocks,List.replicate_add]
+    · simp [pushRun,z,h,expandBlocks]
+
+theorem compact_expand (bs : List DiskBlock) :
+    expandBlocks (compactRuns bs) = expandBlocks bs := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+    obtain ⟨x,n⟩ := b
+    rw [compactRuns,pushRun_expand,ih]
+    simp [expandBlocks]
+
+theorem pushRun_add (x : PrizeDisk) (n m : Nat) (bs : List DiskBlock) :
+    pushRun x n (pushRun x m bs) = pushRun x (n+m) bs := by
+  by_cases a : n = 0
+  · simp [pushRun,a]
+  by_cases b : m = 0
+  · simp [pushRun,b]
+  have c : n+m ≠ 0 := by omega
+  cases bs with
+  | nil => simp [pushRun,a,b,c]
+  | cons p ps =>
+    obtain ⟨y,k⟩ := p
+    by_cases h : x = y <;> simp [pushRun,a,b,c,h,Nat.add_assoc]
+
+def encodeRuns (xs : List PrizeDisk) :=
+  xs.foldr (fun x bs => pushRun x 1 bs) []
+
+theorem encode_prefix (x : PrizeDisk) (n : Nat) (xs : List PrizeDisk) :
+    encodeRuns (List.replicate n x ++ xs) = pushRun x n (encodeRuns xs) := by
+  induction n with
+  | zero => simp [pushRun]
+  | succ n ih =>
+    rw [List.replicate_succ,List.cons_append]
+    change pushRun x 1 (encodeRuns (List.replicate n x ++ xs)) = _
+    rw [ih,pushRun_add,Nat.add_comm 1]
+
+theorem encode_expansion (bs : List DiskBlock) :
+    encodeRuns (expandBlocks bs) = compactRuns bs := by
+  induction bs with
+  | nil => rfl
+  | cons b bs ih =>
+    obtain ⟨x,n⟩ := b
+    change encodeRuns (List.replicate n x ++ expandBlocks bs) = _
+    rw [encode_prefix,ih,compactRuns]
+
+theorem compact_canonical (as_ bs : List DiskBlock) :
+    compactRuns as_ = compactRuns bs ↔ expandBlocks as_ = expandBlocks bs := by
+  constructor
+  · intro h
+    simpa only [compact_expand] using congrArg expandBlocks h
+  · intro h
+    rw [← encode_expansion,← encode_expansion,h]
+
+theorem compact_idempotent (bs : List DiskBlock) :
+    compactRuns (compactRuns bs) = compactRuns bs :=
+  (compact_canonical _ _).mpr (compact_expand bs)
+
+theorem compact_length (bs : List DiskBlock) :
+    (compactRuns bs).length ≤ bs.length := by
+  induction bs with
+  | nil => exact Nat.le_refl _
+  | cons b bs ih =>
+    obtain ⟨x,n⟩ := b
+    rw [compactRuns,List.length_cons]
+    generalize compactRuns bs = cs at *
+    cases cs with
+    | nil => simp [pushRun]; split <;> simp
+    | cons p ps =>
+      obtain ⟨y,k⟩ := p
+      simp only [List.length_cons] at ih
+      unfold pushRun
+      split <;> simp only [List.length_cons]
+      · omega
+      · split <;> simp only [List.length_cons] <;> omega
+
+theorem compact_winners (bs : List DiskBlock) (d : Nat) :
+    blockWinners (compactRuns bs) d = blockWinners bs d := by
+  rw [block_winners_exact,compact_expand,block_winners_exact]
+
 end Packing
