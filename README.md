@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Minimum deletions with a longest valid sublist as witness | Can the search stream candidates instead of storing the full list? |
+| Geometry | Streaming repair with exact tie preservation and two pruning rules | How many branches are visited on repeated inputs? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -687,9 +687,15 @@ The function `shortLists` enumerates order-preserving choices of at most four po
 
 The theorem `removal_optimal` gives a witness for the claimed deletion cost and proves a matching lower bound against every feasible sublist. Repairing twice changes nothing. A central disk added to four corners creates four conflicts, but removing just that disk restores feasibility. The number of conflict reports therefore cannot be used directly as the deletion cost.
 
+### Streaming the optimal repair
+
+The reference list places choices omitting the head before choices retaining it. Its right fold therefore evaluates the include branch first. The streaming implementation follows that order and only replaces an incumbent with a strictly longer valid list. On two incompatible legal centers it keeps the first one.
+
+The theorem `scan_fold` allows any prefix, slot budget and incumbent. An invalid prefix cannot become feasible by extension. A branch whose maximum possible length merely ties the incumbent can also be skipped. The result `streamed_exact` identifies the full ordered output, including ties. Avoiding the materialized candidate list does not eliminate recursion. No wall-clock speedup is assumed.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,234 nonblank lines and 1,165 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 11,352 nonblank lines and 1,177 theorem declarations including private lemmas.
 
 ```sh
 lake build

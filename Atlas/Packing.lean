@@ -4486,4 +4486,138 @@ theorem central_obstruction :
     (allConflicts ps).length = 4 ∧ removalCost ps = 1 ∧ (repairPacking ps).length = 4 := by
   decide
 
+def tryRepair (xs best : List FractionCenter) : List FractionCenter :=
+  if best.length < xs.length then
+    if (diagnose xs).isNone then xs else best
+  else best
+
+theorem try_length (xs best : List FractionCenter) :
+    best.length ≤ (tryRepair xs best).length := by
+  unfold tryRepair
+  split
+  · split <;> omega
+  · exact Nat.le_refl _
+
+def foldRepairs (pre : List FractionCenter) (rows : List (List FractionCenter))
+    (best : List FractionCenter) :=
+  rows.foldr (fun ys acc => tryRepair (pre ++ ys) acc) best
+
+theorem fold_reference (rows : List (List FractionCenter)) :
+    foldRepairs [] rows [] = longestChoice (rows.filter (fun xs => (diagnose xs).isNone)) := by
+  induction rows with
+  | nil => rfl
+  | cons x xs ih =>
+    change tryRepair ([] ++ x) (foldRepairs [] xs []) = _
+    rw [ih,List.nil_append]
+    cases h : (diagnose x).isNone <;> simp [List.filter,h,longestChoice,tryRepair]
+
+theorem fold_split (pre : List FractionCenter) (x : FractionCenter)
+    (xs : List FractionCenter) (k : Nat) (best : List FractionCenter) :
+    foldRepairs pre (shortLists (k+1) (x::xs)) best =
+      foldRepairs pre (shortLists (k+1) xs)
+        (foldRepairs (pre ++ [x]) (shortLists k xs) best) := by
+  simp only [shortLists,foldRepairs,List.foldr_append,List.foldr_map,
+    List.append_assoc,List.singleton_append]
+
+theorem fold_keeps_length (pre : List FractionCenter) (rows : List (List FractionCenter))
+    (best : List FractionCenter) :
+    best.length ≤ (foldRepairs pre rows best).length := by
+  induction rows with
+  | nil => exact Nat.le_refl _
+  | cons x xs ih =>
+    exact Nat.le_trans ih (try_length (pre ++ x) (foldRepairs pre xs best))
+
+theorem fold_skip (pre : List FractionCenter) (rows : List (List FractionCenter))
+    (best : List FractionCenter)
+    (blocked : ∀ ys ∈ rows, (pre ++ ys).length ≤ best.length ∨ ¬fractionValid (pre ++ ys)) :
+    foldRepairs pre rows best = best := by
+  induction rows with
+  | nil => rfl
+  | cons x xs ih =>
+    change tryRepair (pre ++ x) (foldRepairs pre xs best) = best
+    rw [ih (fun ys hy => blocked ys (List.mem_cons_of_mem _ hy))]
+    rcases blocked x (by simp) with small | invalid
+    · exact if_neg (Nat.not_lt.mpr small)
+    · have failed : (diagnose (pre ++ x)).isNone = false := by
+        cases e : diagnose (pre ++ x) with
+        | none => exact False.elim (invalid ((fraction_check_iff _).mp ((diagnose_iff _).mp e)))
+        | some => rfl
+      simp [tryRepair,failed]
+
+theorem skip_bound (pre xs best : List FractionCenter) (k : Nat)
+    (bound : pre.length + min k xs.length ≤ best.length) :
+    foldRepairs pre (shortLists k xs) best = best := by
+  apply fold_skip
+  intro ys mem
+  obtain ⟨sub,sz⟩ := (short_spec k xs ys).mp mem
+  have := sub.length_le
+  left
+  rw [List.length_append]
+  omega
+
+theorem skip_invalid (pre xs best : List FractionCenter) (k : Nat)
+    (bad : ¬ fractionValid pre) :
+    foldRepairs pre (shortLists k xs) best = best := by
+  apply fold_skip
+  intro ys _
+  exact Or.inr (fun ok => bad (fraction_sublist ok (List.sublist_append_left pre ys)))
+
+-- Visit the include branch first because later candidates win ties.
+def scanRepair : Nat → List FractionCenter → List FractionCenter → List FractionCenter →
+    List FractionCenter
+  | 0, _, pre, best => tryRepair pre best
+  | _+1, [], pre, best => tryRepair pre best
+  | k+1, x::xs, pre, best =>
+    if pre.length + min (k+1) (x::xs).length ≤ best.length then best
+    else if (diagnose pre).isNone then
+      let improved := scanRepair k xs (pre ++ [x]) best
+      scanRepair (k+1) xs pre improved
+    else best
+
+theorem scan_fold (k : Nat) (xs pre best : List FractionCenter) :
+    scanRepair k xs pre best = foldRepairs pre (shortLists k xs) best := by
+  induction xs generalizing k pre best with
+  | nil => cases k <;> simp [scanRepair,shortLists,foldRepairs]
+  | cons x xs ih =>
+    cases k with
+    | zero => simp [scanRepair,shortLists,foldRepairs]
+    | succ k =>
+      rw [scanRepair]
+      split
+      · rename_i h
+        exact (skip_bound _ _ _ _ h).symm
+      · split
+        · rw [fold_split]
+          simp only [ih]
+        · rename_i h
+          apply Eq.symm
+          apply skip_invalid
+          intro ok
+          have clear := (diagnose_iff pre).mpr ((fraction_check_iff _).mpr ok)
+          simp [clear] at h
+
+def streamedRepair (ps : List FractionCenter) := scanRepair 4 ps [] []
+
+theorem streamed_exact (ps : List FractionCenter) :
+    streamedRepair ps = repairPacking ps := by
+  rw [streamedRepair,scan_fold,fold_reference]
+  rfl
+
+theorem incumbent_preserved (xs pre best : List FractionCenter) (k : Nat) :
+    best.length ≤ (scanRepair k xs pre best).length := by
+  rw [scan_fold]
+  exact fold_keeps_length _ _ _
+
+theorem stop_at_capacity (xs best : List FractionCenter) (full : best.length = 4) :
+    scanRepair 4 xs [] best = best := by
+  rw [scan_fold]
+  apply skip_bound
+  simp only [List.length_nil]
+  omega
+
+theorem streamed_tie :
+    let a : FractionCenter := ⟨(1,1),1,by decide⟩
+    let b : FractionCenter := ⟨(2,2),1,by decide⟩
+    (streamedRepair [a,b]).map FractionCenter.num = [(1,1)] := by decide
+
 end Packing
