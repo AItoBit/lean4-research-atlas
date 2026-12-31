@@ -380,9 +380,15 @@ def mixed (solve : Domains → DomainTable → Nat × DomainTable) (n : Nat) :=
 #eval [runDomains,symmetricRun,orderedRun,combinedRun].map fun solve => mixed solve 4
 ```
 
+### When two keys coincide
+
+Packing.QueryEquiv allows reordering the tiles, independently permuting options in each tile, translating all points, reflecting either coordinate and swapping coordinates. Packing.query_iff proves that equality of combined keys characterizes exactly this equivalence. Each input reaches its own representative, so a shared key gives a path between the inputs. Packing.fastSameQuery_spec verifies a Boolean test that first rejects mismatched tile counts.
+
+Equal solution counts alone cannot certify equivalence. Packing.same_count_different_query compares two singleton tiles separated by 2 units with two separated by 3. Both allow exactly one placement. Only the first realizes squared distance 4, and Packing.query_distance proves that every permitted operation preserves the set of squared distances.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 6,982 nonblank lines and 729 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,149 nonblank lines and 752 theorem declarations including private lemmas.
 
 ```sh
 lake build

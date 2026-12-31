@@ -1805,4 +1805,201 @@ theorem combined_optima (n : Nat) :
     (combinedRun (initialDomains n) ∅).1 = (optima n).length :=
   (combined_correct _ consistent_empty).1.trans (domain_count_eq n)
 
+inductive RowPerm : Domains → Domains → Prop where
+  | nil : RowPerm [] []
+  | cons {xs ys : List Point} {ds es : Domains} :
+      xs.Perm ys → RowPerm ds es → RowPerm (xs :: ds) (ys :: es)
+
+theorem row_sort (ds : Domains) : RowPerm ds (ds.map orderedList) := by
+  induction ds with
+  | nil => exact .nil
+  | cons xs ds ih => exact .cons (ordered_perm xs).symm ih
+
+theorem row_transform {ds es : Domains} (h : RowPerm ds es) (f : Point → Point) :
+    RowPerm (transformDomains f ds) (transformDomains f es) := by
+  induction h with
+  | nil => exact .nil
+  | cons p _ ih => exact .cons (p.map f) ih
+
+theorem row_sorted_eq {ds es : Domains} (h : RowPerm ds es) :
+    ds.map orderedList = es.map orderedList := by
+  induction h with
+  | nil => rfl
+  | cons p _ ih => rw [List.map_cons,List.map_cons,ordered_eq p,ih]
+
+theorem combined_rows {ds es : Domains} (h : RowPerm ds es) :
+    combinedKey ds = combinedKey es := by
+  apply combined_congr
+  intro f
+  exact congrArg orderedList (row_sorted_eq (row_transform h f))
+
+inductive QueryEquiv : Domains → Domains → Prop where
+  | tiles {ds es : Domains} : ds.Perm es → QueryEquiv ds es
+  | rows {ds es : Domains} : RowPerm ds es → QueryEquiv ds es
+  | shift (d : Point) (ds : Domains) : QueryEquiv ds (shiftDomains d ds)
+  | mirrorX (ds : Domains) : QueryEquiv ds (transformDomains flipX ds)
+  | mirrorY (ds : Domains) : QueryEquiv ds (transformDomains flipY ds)
+  | swap (ds : Domains) : QueryEquiv ds (transformDomains Prod.swap ds)
+  | symm {ds es : Domains} : QueryEquiv ds es → QueryEquiv es ds
+  | trans {ds es fs : Domains} : QueryEquiv ds es → QueryEquiv es fs → QueryEquiv ds fs
+
+theorem query_refl (ds : Domains) : QueryEquiv ds ds := .tiles (.refl ds)
+
+theorem query_key {ds es : Domains} (h : QueryEquiv ds es) :
+    combinedKey ds = combinedKey es := by
+  induction h with
+  | tiles p => exact combined_perm p
+  | rows p => exact combined_rows p
+  | shift d ds => exact (combined_shift d ds).symm
+  | mirrorX ds => exact (combined_x ds).symm
+  | mirrorY ds => exact (combined_y ds).symm
+  | swap ds => exact (combined_swap ds).symm
+  | symm _ ih => exact ih.symm
+  | trans _ _ left right => exact left.trans right
+
+theorem query_origin (ds : Domains) : QueryEquiv ds (sortedOrigin ds) := by
+  have sort : QueryEquiv ds (orderKey ds) :=
+    .trans (.rows (row_sort ds)) (.tiles (ordered_perm _).symm)
+  exact .trans sort (.shift (offset (orderKey ds)) (orderKey ds))
+
+theorem query_choice {f : Point → Point} {key : Domains → Domains}
+    (move : ∀ ds, QueryEquiv ds (transformDomains f ds))
+    (base : ∀ ds, QueryEquiv ds (key ds)) (ds : Domains) :
+    QueryEquiv ds (chooseImage f key ds) := by
+  unfold chooseImage prefer
+  split
+  · exact .trans (move ds) (base _)
+  · exact base ds
+
+theorem query_representative (ds : Domains) : QueryEquiv ds (combinedKey ds) :=
+  query_choice QueryEquiv.swap
+    (query_choice QueryEquiv.mirrorY (query_choice QueryEquiv.mirrorX query_origin)) ds
+
+theorem query_iff (ds es : Domains) :
+    QueryEquiv ds es ↔ combinedKey ds = combinedKey es := by
+  refine ⟨query_key,fun eq => ?_⟩
+  have left := query_representative ds
+  rw [eq] at left
+  exact .trans left (.symm (query_representative es))
+
+theorem combined_idempotent (ds : Domains) :
+    combinedKey (combinedKey ds) = combinedKey ds :=
+  (query_key (query_representative ds)).symm
+
+theorem representative_unique {ds es : Domains} (h : QueryEquiv ds es)
+    (fixed : combinedKey es = es) : combinedKey ds = es :=
+  (query_key h).trans fixed
+
+def sameQuery (ds es : Domains) : Bool := combinedKey ds == combinedKey es
+
+theorem sameQuery_spec (ds es : Domains) :
+    sameQuery ds es = true ↔ QueryEquiv ds es := by
+  rw [sameQuery,beq_iff_eq,query_iff]
+
+theorem equivalent_counts {ds es : Domains} (h : QueryEquiv ds es) :
+    domainCount ds = domainCount es := by
+  rw [← combined_count ds,← combined_count es,query_key h]
+
+theorem equivalent_cache {ds es : Domains} (h : QueryEquiv ds es) (t : DomainTable) :
+    combinedRun es (combinedRun ds t).2 = combinedRun ds t :=
+  combined_repeat (query_key h).symm t
+
+def forcedPair (gap : Int) : Domains := [[(0,0)],[(gap,0)]]
+
+theorem forcedPair_count (gap : Int) (h : 2 ≤ gap) : domainCount (forcedPair gap) = 1 := by
+  have sep : (2*1:Int)^2 ≤ sqDist (gap,0) (0,0) :=
+    (unit_gap _ _).mpr (Or.inr (Or.inl (by dsimp; omega)))
+  rw [forcedPair,domainCount]
+  change domainCount (restrictAfter (0,0) [[(gap,0)]]) + 0 = 1
+  have step : restrictAfter (0,0) [[(gap,0)]] = [[(gap,0)]] := by
+    simp [restrictAfter]; exact sep
+  rw [step,domainCount]
+  change domainCount [] + 0 + 0 = 1
+  rw [domainCount]
+
+theorem query_length {ds es : Domains} (h : QueryEquiv ds es) :
+    ds.length = es.length := by
+  induction h with
+  | tiles p => exact p.length_eq
+  | rows p =>
+    have eq := congrArg List.length (row_sorted_eq p)
+    simpa using eq
+  | shift | mirrorX | mirrorY | swap => simp [shiftDomains,transformDomains]
+  | symm _ ih => exact ih.symm
+  | trans _ _ left right => exact left.trans right
+
+def fastSameQuery (ds es : Domains) :=
+  ds.length == es.length && sameQuery ds es
+
+theorem fastSameQuery_spec (ds es : Domains) :
+    fastSameQuery ds es = true ↔ QueryEquiv ds es := by
+  rw [fastSameQuery,Bool.and_eq_true,beq_iff_eq,sameQuery_spec]
+  exact ⟨And.right,fun h => ⟨query_length h,h⟩⟩
+
+def occurs (p : Point) (ds : Domains) := ∃ xs ∈ ds, p ∈ xs
+
+def realizes (d : Int) (ds : Domains) :=
+  ∃ p q, occurs p ds ∧ occurs q ds ∧ sqDist p q = d
+
+theorem occurs_transform (f : Point → Point) (ds : Domains) (p : Point) :
+    occurs p (transformDomains f ds) ↔ ∃ q, occurs q ds ∧ f q = p := by
+  constructor
+  · rintro ⟨xs,h,hp⟩
+    obtain ⟨ys,hy,rfl⟩ := List.mem_map.mp h
+    obtain ⟨q,hq,rfl⟩ := List.mem_map.mp hp
+    exact ⟨q,⟨ys,hy,hq⟩,rfl⟩
+  · rintro ⟨q,⟨ys,hy,hq⟩,rfl⟩
+    exact ⟨_,List.mem_map.mpr ⟨ys,hy,rfl⟩,List.mem_map.mpr ⟨q,hq,rfl⟩⟩
+
+theorem realizes_transform {f : Point → Point} (hf : preservesDistance f)
+    (d : Int) (ds : Domains) : realizes d ds ↔ realizes d (transformDomains f ds) := by
+  constructor
+  · rintro ⟨p,q,hp,hq,e⟩
+    exact ⟨f p,f q,(occurs_transform _ _ _).mpr ⟨p,hp,rfl⟩,
+      (occurs_transform _ _ _).mpr ⟨q,hq,rfl⟩,(hf p q).trans e⟩
+  · rintro ⟨p,q,hp,hq,e⟩
+    obtain ⟨a,ha,rfl⟩ := (occurs_transform _ _ _).mp hp
+    obtain ⟨b,hb,rfl⟩ := (occurs_transform _ _ _).mp hq
+    exact ⟨a,b,ha,hb,(hf a b).symm.trans e⟩
+
+theorem occurs_sorted (p : Point) (ds : Domains) :
+    occurs p (ds.map orderedList) ↔ occurs p ds := by
+  constructor
+  · rintro ⟨xs,h,hp⟩
+    obtain ⟨ys,hy,rfl⟩ := List.mem_map.mp h
+    exact ⟨ys,hy,(ordered_perm ys).mem_iff.mp hp⟩
+  · rintro ⟨ys,hy,hp⟩
+    exact ⟨_,List.mem_map.mpr ⟨ys,hy,rfl⟩,(ordered_perm ys).mem_iff.mpr hp⟩
+
+theorem query_distance {ds es : Domains} (h : QueryEquiv ds es) (d : Int) :
+    realizes d ds ↔ realizes d es := by
+  induction h with
+  | tiles p => simp only [realizes,occurs,p.mem_iff]
+  | rows p =>
+    have e (q : Point) : occurs q _ ↔ occurs q _ :=
+      (occurs_sorted q _).symm.trans ((row_sorted_eq p) ▸ (occurs_sorted q _))
+    simp only [realizes,e]
+  | shift a => exact realizes_transform (translate_dist a) _ _
+  | mirrorX => exact realizes_transform reflect_distance _ _
+  | mirrorY =>
+    apply realizes_transform
+    intro p q
+    change sqDist (Prod.swap (flipX p.swap)) (Prod.swap (flipX q.swap)) = _
+    exact (swap_distance _ _).trans ((reflect_distance _ _).trans (swap_distance _ _))
+  | swap => exact realizes_transform swap_distance _ _
+  | symm _ ih => exact ih.symm
+  | trans _ _ left right => exact left.trans right
+
+theorem same_count_different_query :
+    domainCount (forcedPair 2) = domainCount (forcedPair 3) ∧
+    ¬ QueryEquiv (forcedPair 2) (forcedPair 3) := by
+  constructor
+  · rw [forcedPair_count _ (by decide),forcedPair_count _ (by decide)]
+  · intro h
+    have r : realizes 4 (forcedPair 2) :=
+      ⟨(0,0),(2,0),by simp [occurs,forcedPair],by simp [occurs,forcedPair],rfl⟩
+    obtain ⟨p,q,hp,hq,e⟩ := (query_distance h 4).mp r
+    simp [occurs,forcedPair] at hp hq
+    rcases hp with rfl | rfl <;> rcases hq with rfl | rfl <;> revert e <;> decide
+
 end Packing
