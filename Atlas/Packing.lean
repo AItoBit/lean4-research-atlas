@@ -10155,7 +10155,7 @@ theorem class_denominator_test (m n r s t : Nat) (hm : 0 < m) (hn : 0 < n) :
     rw [Nat.mul_assoc k (m+n)] at hv
     exact ⟨v,Nat.eq_of_mul_eq_mul_left hk hv⟩
   · rintro ⟨v,hv⟩
-    exact ⟨v,by rw [hv,Nat.mul_assoc]⟩
+    exact ⟨v,by rw [hv,Nat.mul_assoc k (m+n) v]⟩
 
 theorem class_integrality (m n r s : Nat) (hm : 0 < m) (hn : 0 < n) :
     (exactMean (twoClasses m n r s)).2 = 1 ↔ pairDen m n ∣ r*s := by
