@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact integer bonus forcing every optimum to have maximum size | Can a table of best rewards by size replace candidate enumeration? |
+| Geometry | At most five reward rows recover every bonus value and the exact threshold | Can the rows be constructed without storing all candidates? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -741,9 +741,15 @@ Let N be the greatest feasible size and W the largest original reward among choi
 
 The theorem `forces_exact` proves that every optimum has size N exactly at or above this threshold. On this interval the optimal score is W + Nd. The threshold is at most the unbonused optimum minus W plus one. For a center worth ten competing against four unit corners, the two options tie at bonus two. The threshold is three. If the empty selection is the only feasible choice, the threshold is zero.
 
+### Reusing the five-row reward table
+
+For each feasible size k, keep the maximum reward R(k). The empty row is always present. Prefixes of a largest feasible selection give witnesses for all intermediate sizes, including those whose best reward is zero. The first row contains the maximum size and its best reward. No table has more than five rows.
+
+After constructing the table, `tableValue` takes the largest R(k) + kd and `tableThreshold` evaluates the strict crossover formula on the same rows. Both results are proved equal to their exhaustive counterparts. For the central disk worth ten and four unit corners, the rows in descending size are (4,4), (3,3), (2,2), (1,10), (0,0). Building the table still materializes feasible choices. Only subsequent score and threshold queries operate on at most five rows.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,228 nonblank lines and 1,274 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,328 nonblank lines and 1,284 theorem declarations including private lemmas.
 
 ```sh
 lake build

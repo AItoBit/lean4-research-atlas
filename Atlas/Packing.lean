@@ -5625,4 +5625,120 @@ theorem bonus_tie_boundary :
     bonusThreshold xs = 3 ∧ bonusValue xs 2 = 12 ∧ bonusValue xs 3 = 16 := by
   decide
 
+def levelReward (rows : List (List PrizeDisk)) (k : Nat) :=
+  prize (richest (rows.filter (fun ys => decide (ys.length = k))))
+
+theorem level_upper {xs ys : List PrizeDisk} (mem : ys ∈ prizeChoices xs) :
+    prize ys ≤ levelReward (prizeChoices xs) ys.length :=
+  (richest_spec _).2 ys (List.mem_filter.mpr ⟨mem,decide_eq_true rfl⟩)
+
+theorem level_witness (xs : List PrizeDisk) (k : Nat) (le : k ≤ maxCount xs) :
+    ∃ ys ∈ prizeChoices xs, ys.length = k ∧ prize ys = levelReward (prizeChoices xs) k := by
+  let rows := (prizeChoices xs).filter (fun ys => decide (ys.length = k))
+  have witness : ∃ ys ∈ rows, ys.length = k := by
+    obtain ⟨zs,mem,sz,_⟩ := full_attained xs
+    obtain ⟨sub,ok⟩ := (prize_choices _ _).mp mem
+    have len : (zs.take k).length = k := by rw [List.length_take,sz,Nat.min_eq_left le]
+    have take : (zs.take k).Sublist zs := List.take_sublist _ _
+    have good := (prize_choices _ _).mpr
+      ⟨take.trans sub,fraction_sublist ok (take.map Prod.fst)⟩
+    exact ⟨_,List.mem_filter.mpr ⟨good,decide_eq_true len⟩,len⟩
+  obtain ⟨either,bound⟩ := richest_spec rows
+  rcases either with empty | won
+  · obtain ⟨ys,hy,sz⟩ := witness
+    refine ⟨ys,(List.mem_filter.mp hy).1,sz,?_⟩
+    have h := bound ys hy
+    change prize ys = prize (richest rows)
+    rw [empty] at h ⊢
+    exact Nat.le_antisymm h (Nat.zero_le _)
+  · obtain ⟨mem,h⟩ := List.mem_filter.mp won
+    exact ⟨_,mem,of_decide_eq_true h,rfl⟩
+
+abbrev RewardTable := List (Nat × Nat)
+
+def rewardTable (xs : List PrizeDisk) : RewardTable :=
+  let rows := prizeChoices xs
+  (List.range ((longestChoice rows).length + 1)).reverse.map
+    (fun k => (k,levelReward rows k))
+
+theorem table_size (xs : List PrizeDisk) :
+    (rewardTable xs).length = maxCount xs + 1 ∧ (rewardTable xs).length ≤ 5 := by
+  have cap := (prize_choices _ _).mp (count_attained xs)
+  have bound := fraction_upper cap.2
+  rw [List.length_map] at bound
+  have sz : (rewardTable xs).length = maxCount xs + 1 := by simp [rewardTable,maxCount]
+  exact ⟨sz,by rw [sz]; exact Nat.succ_le_succ bound⟩
+
+theorem table_head (xs : List PrizeDisk) :
+    (rewardTable xs).headD (0,0) = (maxCount xs,fullReward xs) := by
+  simp only [rewardTable,List.range_succ,List.reverse_append,List.reverse_cons,List.reverse_nil,List.nil_append,
+    List.singleton_append,List.map_cons]
+  rfl
+
+theorem table_member {xs : List PrizeDisk} {k w : Nat} :
+    (k,w) ∈ rewardTable xs ↔ k ≤ maxCount xs ∧ w = levelReward (prizeChoices xs) k := by
+  simp [rewardTable,maxCount,eq_comm,Nat.lt_succ_iff]
+  constructor
+  · rintro ⟨a,le,rfl,eq⟩; exact ⟨le,eq⟩
+  · rintro ⟨le,eq⟩; exact ⟨k,le,rfl,eq⟩
+
+theorem table_realized {xs : List PrizeDisk} {k w : Nat} (h : (k,w) ∈ rewardTable xs) :
+    ∃ ys ∈ prizeChoices xs, ys.length = k ∧ prize ys = w := by
+  obtain ⟨le,rfl⟩ := table_member.mp h
+  exact level_witness xs k le
+
+theorem table_covers {xs ys : List PrizeDisk} (h : ys ∈ prizeChoices xs) :
+    ∃ w, (ys.length,w) ∈ rewardTable xs ∧ prize ys ≤ w :=
+  ⟨_,table_member.mpr ⟨longest_bound h,rfl⟩,level_upper h⟩
+
+def tableValue (t : RewardTable) (d : Nat) :=
+  t.foldr (fun r v => max (r.2 + r.1*d) v) 0
+
+theorem table_value_exact (xs : List PrizeDisk) (d : Nat) :
+    tableValue (rewardTable xs) d = bonusValue xs d := by
+  have spec := max_fold_iff (fun r : Nat × Nat => r.2 + r.1*d) (rewardTable xs)
+  apply Nat.le_antisymm
+  · apply (spec _).mpr
+    rintro ⟨k,w⟩ mem
+    obtain ⟨ys,hy,rfl,rfl⟩ := table_realized mem
+    obtain ⟨sub,ok⟩ := (prize_choices _ _).mp hy
+    exact bonus_lower sub ok d
+  · obtain ⟨ys,sub,ok,_,eq⟩ := bonus_witness xs d
+    obtain ⟨w,mem,le⟩ := table_covers ((prize_choices _ _).mpr ⟨sub,ok⟩)
+    have h := (spec (tableValue (rewardTable xs) d)).mp (Nat.le_refl _) _ mem
+    rw [eq]
+    exact Nat.le_trans (Nat.add_le_add_right le _) h
+
+def levelBonus (head row : Nat × Nat) :=
+  if row.1 < head.1 ∧ head.2 ≤ row.2 then (row.2-head.2)/(head.1-row.1)+1 else 0
+
+def tableThreshold (t : RewardTable) :=
+  let head := t.headD (0,0)
+  t.foldr (fun r v => max (levelBonus head r) v) 0
+
+theorem table_threshold_exact (xs : List PrizeDisk) :
+    tableThreshold (rewardTable xs) = bonusThreshold xs := by
+  unfold tableThreshold
+  rw [table_head]
+  have spec := max_fold_iff (levelBonus (maxCount xs,fullReward xs)) (rewardTable xs)
+  apply Nat.le_antisymm
+  · apply (spec _).mpr
+    rintro ⟨k,w⟩ mem
+    obtain ⟨ys,hy,rfl,rfl⟩ := table_realized mem
+    exact (needed_iff _ _ _ ys).mpr ((threshold_iff xs _).mp (Nat.le_refl _) ys hy)
+  · apply (threshold_iff xs _).mpr
+    intro ys mem lt
+    obtain ⟨w,hw,le⟩ := table_covers mem
+    obtain ⟨zs,hz,sz,val⟩ := table_realized hw
+    have bound := (spec _).mp (Nat.le_refl _) _ hw
+    rw [← sz,← val] at bound
+    have strict := (needed_iff (maxCount xs) (fullReward xs) _ zs).mp bound (by omega)
+    rw [sz,val] at strict
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add_right le _) strict
+
+theorem table_tie_example :
+    let xs := ((⟨(2,2),1,by decide⟩,10) : PrizeDisk) :: uniformCorners 1
+    rewardTable xs = [(4,4),(3,3),(2,2),(1,10),(0,0)] ∧
+    tableThreshold (rewardTable xs) = 3 := by decide
+
 end Packing
