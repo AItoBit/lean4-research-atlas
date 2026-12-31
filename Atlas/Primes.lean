@@ -2305,4 +2305,156 @@ theorem sieveBatch_eq (xs : List Nat) : sieveBatch xs = autoBatch xs := by
 theorem sieveBatch_correct (xs : List Nat) : sieveBatch xs = xs.map decompose :=
   (sieveBatch_eq xs).trans (autoBatch_correct xs)
 
+def basePrimes (upper : Nat) : List Nat :=
+  sievedPlan (shortRoot upper 2 - 1)
+
+theorem basePrimes_mem (upper p : Nat) :
+    p ∈ basePrimes upper ↔ prime p = true ∧ p*p ≤ upper := by
+  rw [basePrimes,sievedPlan_mem,short_correct upper (by decide : 0 < 2),
+    ← Nat.pow_two,← floorRoot_le_iff upper p (by decide : 0 < 2)]
+  constructor
+  · rintro ⟨hp,le⟩
+    have := ((prime_iff p).mp hp).1
+    exact ⟨hp,by omega⟩
+  · rintro ⟨hp,le⟩
+    exact ⟨hp,by omega⟩
+
+theorem small_prime_factor {n : Nat} (lo : 2 ≤ n) (bad : prime n = false) :
+    ∃ p, prime p = true ∧ p*p ≤ n ∧ n % p = 0 := by
+  obtain ⟨d,hd,sq⟩ := small_factor ((composite_iff lo).mp bad)
+  obtain ⟨p,hp,dv⟩ := prime_divisor hd.1
+  have pos := hd.1
+  have le := Nat.le_of_dvd (by omega : 0 < d) dv
+  exact ⟨p,hp,Nat.le_trans (Nat.mul_le_mul le le) sq,
+    Nat.mod_eq_zero_of_dvd (Nat.dvd_trans dv (Nat.dvd_of_mod_eq_zero hd.2.2))⟩
+
+def markBlock : List Nat → List Nat → List Nat
+  | [], xs => xs
+  | p :: ps, xs =>
+    markBlock ps (xs.filter (fun x => decide (x < p*p ∨ x % p ≠ 0)))
+
+def survivesBlock (ps : List Nat) (x : Nat) : Bool :=
+  ps.all (fun p => decide (x < p*p ∨ x % p ≠ 0))
+
+theorem markBlock_filter (ps xs : List Nat) :
+    markBlock ps xs = xs.filter (survivesBlock ps) := by
+  induction ps generalizing xs with
+  | nil => exact (List.filter_eq_self.mpr (fun _ _ => rfl)).symm
+  | cons p ps ih =>
+    rw [markBlock,ih,List.filter_filter]
+    apply List.filter_congr
+    intro x _
+    simp [survivesBlock,Bool.and_comm]
+
+theorem survives_iff {upper x : Nat} (lo : 2 ≤ x) (hi : x ≤ upper) :
+    survivesBlock (basePrimes upper) x = prime x := by
+  apply Bool.eq_iff_iff.mpr
+  rw [survivesBlock,List.all_eq_true]
+  constructor
+  · intro pass
+    cases eq : prime x with
+    | true => rfl
+    | false =>
+      obtain ⟨p,hp,sq,rem⟩ := small_prime_factor lo eq
+      have mem := (basePrimes_mem upper p).mpr ⟨hp,by omega⟩
+      have test := of_decide_eq_true (pass p mem)
+      omega
+  · intro hp p mem
+    have primeP := ((basePrimes_mem upper p).mp mem).1
+    have low := ((prime_iff p).mp primeP).1
+    apply decide_eq_true
+    by_cases small : x < p*p
+    · exact Or.inl small
+    · exact Or.inr (noDivisor hp low (square_below low (by omega)))
+
+def segment (ps : List Nat) (start len : Nat) :=
+  markBlock ps (List.range' start len)
+
+theorem segment_correct {upper start len : Nat} (lo : 2 ≤ start)
+    (hi : start+len ≤ upper+1) :
+    segment (basePrimes upper) start len = primeSchedule start len := by
+  rw [segment,markBlock_filter,primeSchedule]
+  apply List.filter_congr
+  intro x hx
+  obtain ⟨i,lt,eq⟩ := List.mem_range'.mp hx
+  rw [fast_correct]
+  exact survives_iff (by omega) (by omega)
+
+theorem split_segment (ps : List Nat) (start a b : Nat) :
+    segment ps start (a+b) = segment ps start a ++ segment ps (start+a) b := by
+  unfold segment
+  rw [← List.range'_append,Nat.one_mul]
+  simp only [markBlock_filter,List.filter_append]
+
+def blocks (ps : List Nat) (start : Nat) : List Nat → List Nat
+  | [] => []
+  | len :: rest => segment ps start len ++ blocks ps (start+len) rest
+
+theorem blocks_eq (ps : List Nat) (start : Nat) (sizes : List Nat) :
+    blocks ps start sizes = segment ps start sizes.sum := by
+  induction sizes generalizing start with
+  | nil => simp [blocks,segment,markBlock_filter]
+  | cons len rest ih =>
+    rw [blocks,ih,List.sum_cons,split_segment]
+
+def partitionPlan (sizes : List Nat) :=
+  blocks (basePrimes (sizes.sum+1)) 2 sizes
+
+theorem partitionPlan_eq (sizes : List Nat) :
+    partitionPlan sizes = sievedPlan sizes.sum := by
+  rw [partitionPlan,blocks_eq,sievedPlan_eq]
+  exact segment_correct (by decide) (by omega)
+
+theorem partitionPlan_nodup (sizes : List Nat) : (partitionPlan sizes).Nodup := by
+  rw [partitionPlan_eq]
+  exact (sievedPlan_sorted _).imp (fun h => Nat.ne_of_lt h)
+
+theorem partition_invariant {xs ys : List Nat} (same : xs.sum = ys.sum) :
+    partitionPlan xs = partitionPlan ys := by
+  rw [partitionPlan_eq,partitionPlan_eq,same]
+
+def chunkSizes (width len : Nat) : List Nat :=
+  if _h : 0 < width ∧ width < len then
+    width :: chunkSizes width (len-width)
+  else [len]
+termination_by len
+decreasing_by omega
+
+theorem chunk_sum (width len : Nat) : (chunkSizes width len).sum = len := by
+  rw [chunkSizes]
+  split
+  next h =>
+    rw [List.sum_cons,chunk_sum width (len-width)]
+    omega
+  next => simp
+termination_by len
+decreasing_by omega
+
+theorem chunk_bound (width len : Nat) (pos : 0 < width) :
+    ∀ x ∈ chunkSizes width len, x ≤ width := by
+  rw [chunkSizes]
+  split
+  next h =>
+    intro x hx
+    rcases List.mem_cons.mp hx with eq | tail
+    · omega
+    · exact chunk_bound width (len-width) pos x tail
+  next h =>
+    intro x hx
+    simp at hx
+    omega
+termination_by len
+decreasing_by omega
+
+def segmentedBatch (width : Nat) (xs : List Nat) :=
+  let sizes := chunkSizes width (planSize (Discovery.best xs))
+  xs.map (applyPlan (partitionPlan sizes))
+
+theorem segmentedBatch_correct (width : Nat) (xs : List Nat) :
+    segmentedBatch width xs = xs.map decompose := by
+  unfold segmentedBatch
+  dsimp only
+  rw [partitionPlan_eq,chunk_sum]
+  exact sieveBatch_correct xs
+
 end Primes

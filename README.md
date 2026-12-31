@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | A verified sieve builds the shared prime schedule | Can independent blocks produce the same schedule? |
+| Primes | Independent blocks preserve prime schedules and batch output | Can separate block counts locate the nth prime? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -117,9 +117,15 @@ The invariant Candidates requires a strictly increasing list within bounds that 
 
 The function sievedPlan len covers the interval from 2 through len + 1. Its output is strictly ordered. The alternative sieveBatch shares the result across a batch. It agrees with autoBatch and with evaluating each input separately. This list implementation uses repeated filtering and makes no runtime guarantee.
 
+### Independent sieve blocks
+
+Each segment covers the half-open interval [start, start + len). A shared base list contains exactly the primes whose squares are at most the global upper bound. Each block removes multiples of p from p squared onward. For example, the block [47, 54) retains 47 and 53 and removes 49.
+
+Theorem partition_invariant proves that any two lists of block lengths with equal sum give identical ordered output, even with empty blocks. Theorem partitionPlan_nodup rules out duplicates. For positive width the chunk generator respects that bound. Width zero requests a single block. The sequential implementation segmentedBatch agrees with individual decomposition on arbitrary lists.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,331 nonblank lines and 324 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,462 nonblank lines and 337 theorem declarations including private lemmas.
 
 ```sh
 lake build
