@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Formula.correct reduces conjunction to a list test | Can repeated atoms be removed without changing evaluation? |
 | Search | A nonempty list attains its maximum | Can a search return a maximizing witness with its score? |
-| Geometry | Packing.check_iff characterizes acceptance | Is four optimal for integer centers in the side-four square at radius one? |
+| Geometry | Packing.optimum_four proves the exact integer-grid maximum | Is the optimal four-center configuration unique up to ordering? |
 | Conservation | Flux differences telescope along a chain | Which terms survive on a rectangular grid? |
 | Primes | A finite gap checker accepts and rejects examples | Can a composite witness certify every skipped integer? |
 | Operators | Commutation descends through a surjective intertwiner | Can the conclusion be restricted to the image without surjectivity? |
@@ -33,7 +33,7 @@ The middle column records checked results. The last column lists work remaining 
 
 Take integer centers in a square of side four and radius one. The margin condition leaves nine candidate centers. The four corners of the inner square give a feasible configuration by [Packing.four](Atlas/Packing.lean). A fifth center would refute optimality.
 
-**Proposed upper bound.** Split each coordinate into {1,2} and {3}. This gives four boxes. Within a box each coordinate difference has magnitude at most one, so squared distance is at most two. Separation requires at least four. Thus each box holds at most one center. The argument applies to the integer grid only. Its Lean formalization remains pending.
+**Verified upper bound.** Split each coordinate into {1,2} and {3}. This gives four boxes. Within a box each coordinate difference has magnitude at most one, so squared distance is at most two. Separation requires at least four. Thus each box holds at most one center. The argument applies to the integer grid only. See Packing.distinct_boxes, Packing.capacity and Packing.optimum_four.
 
 **Verified search rule.** By induction on the list, check_iff identifies acceptance with positive radius, all margins and pairwise separation. The empty list still requires positive radius. Each condition passes to an order-preserving sublist by subset_valid. Consequently prune rules out every extension containing a rejected sublist. This does not establish that a search enumerates all candidates. For fixed centers and radius, larger_square preserves acceptance when the side grows.
 
@@ -41,10 +41,10 @@ Take integer centers in a square of side four and radius one. The margin conditi
 
 ### Reproduce the baseline
 
-At e3999ee the eight modules and Atlas.lean contain 175 nonblank lines and 21 theorem declarations. The linked PDF describes the initial pilot.
+The eight modules and Atlas.lean contain 230 nonblank lines and 27 theorem declarations including private lemmas.
 
 ```sh
 lake build
 grep -h . Atlas/*.lean Atlas.lean | wc -l
-grep -h '^theorem ' Atlas/*.lean | wc -l
+grep -hE '^(private )?theorem ' Atlas/*.lean | wc -l
 ```
