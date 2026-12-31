@@ -5540,7 +5540,7 @@ theorem needed_iff (n w d : Nat) (ys : List PrizeDisk) :
   by_cases lt : ys.length < n
   · have mul := Nat.mul_le_mul_right d (Nat.le_of_lt lt)
     by_cases le : w ≤ prize ys
-    · rw [if_pos ⟨lt,le⟩,Nat.succ_le_iff,Nat.div_lt_iff_lt_mul (by omega),
+    · rw [if_pos ⟨lt,le⟩,show ∀ z : Nat, z + 1 ≤ d ↔ z < d from fun _ => Iff.rfl,Nat.div_lt_iff_lt_mul (by omega),
         Nat.mul_comm d (n-ys.length),Nat.sub_mul]
       omega
     · rw [if_neg (by omega)]
