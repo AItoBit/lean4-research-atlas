@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact grouping cost and optimal frequency orders | Can a permutation of the input realize the minimum? |
+| Geometry | Input permutations realize any valid row order | Do arbitrary permutations preserve the multiset of row sizes? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -859,9 +859,15 @@ Number the occupied rows starting at one. If row i has frequency fᵢ, its first
 
 Each pair of rows contributes the frequency of the later row to the weighted sum beyond its base of one per record. The smallest possible pair contribution is the smaller frequency. Theorem `load_optimal_iff` shows that all these minima occur together exactly when frequencies are nonincreasing. Equal frequencies may exchange positions freely. The sorting operation supplies a benchmark for a fixed collection of rows. Its own work is excluded, and sorting completed rows does not change the comparisons already spent forming them.
 
+### Realizing the minimum on a second pass
+
+To reconstruct rows [A₁, A₂, A₃], [B₁, B₂], [C₁], supply C₁, B₁, B₂, A₁, A₂, A₃. The grouping scan first encounters A, then B, then C. Because each record is prepended to its row, the order inside each row is recovered too. Theorem `replay_exact` handles every collection of nonempty, single-center rows with disjoint centers.
+
+The function `frequencyInput` chooses rows by decreasing size. Theorem `frequency_input_cost` attains the pairwise lower bound for those rows, and `replay_improves` shows that the new grouping pass uses at most the original number of center comparisons. The construction itself first groups and sorts the input. The comparison guarantee applies only to the subsequent grouping pass. The permutation preserves the optimum and the number of winners at every natural bonus.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,282 nonblank lines and 1,478 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,385 nonblank lines and 1,491 theorem declarations including private lemmas.
 
 ```sh
 lake build

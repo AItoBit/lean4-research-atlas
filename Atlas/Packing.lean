@@ -7969,4 +7969,122 @@ theorem grouping_optimal_iff (xs : List PrizeDisk) :
   rw [← exact_group_cost,(load_optimal_iff _).mpr (frequency_sorted _),
     pairFloor_perm (frequency_perm _),load_optimal_iff]
 
+theorem flat_rows_perm {gs hs : CenterRows} (p : gs.Perm hs) :
+    gs.flatten.Perm hs.flatten := by
+  induction p with
+  | nil => exact List.Perm.refl _
+  | cons x p ih => exact ih.append_left x
+  | swap x y gs =>
+    simp only [List.flatten_cons]
+    rw [← List.append_assoc,← List.append_assoc]
+    exact List.perm_append_comm.append_right _
+  | trans p q ih jh => exact ih.trans jh
+
+theorem groups_move {gs hs : CenterRows} (p : gs.Perm hs) (ok : CenterGroups gs) :
+    CenterGroups hs := by
+  induction p with
+  | nil => trivial
+  | cons x p ih =>
+    obtain ⟨same,apart,rest⟩ := ok
+    exact ⟨same,fun a ha b hb => apart a ha b ((flat_rows_perm p).mem_iff.mpr hb),ih rest⟩
+  | swap x y gs =>
+    obtain ⟨sy,ay,sx,ax,rest⟩ := ok
+    simp only [List.flatten_cons] at ay
+    refine ⟨sx,?_,sy,?_,rest⟩
+    · intro a ha b hb
+      rcases List.mem_append.mp hb with hy | hg
+      · exact fun eq => ay b hy a (List.mem_append.mpr (Or.inl ha)) eq.symm
+      · exact ax a ha b hg
+    · exact fun a ha b hb => ay a ha b (List.mem_append.mpr (Or.inr hb))
+  | trans p q ih jh => exact jh (ih ok)
+
+theorem filled_move {gs hs : CenterRows} (p : gs.Perm hs) (ok : FilledRows gs) :
+    FilledRows hs := fun row h => ok row (p.mem_iff.mpr h)
+
+theorem place_beyond (a : PrizeDisk) (gs hs : CenterRows) (ok : FilledRows gs)
+    (miss : ∀ b ∈ gs.flatten, diskKey a ≠ diskKey b) :
+    (placeDisk a (gs ++ hs)).1 = gs ++ (placeDisk a hs).1 := by
+  induction gs with
+  | nil => rfl
+  | cons row gs ih =>
+    have rest : FilledRows gs := fun r hr => ok r (List.mem_cons_of_mem _ hr)
+    cases row with
+    | nil => exact False.elim (ok [] (by simp) rfl)
+    | cons x xs =>
+      have ne := miss x (by simp)
+      have tail : ∀ b ∈ gs.flatten, diskKey a ≠ diskKey b :=
+        fun b hb => miss b (List.mem_append.mpr (Or.inr hb))
+      simp [placeDisk,ne,ih rest tail]
+
+theorem insert_new_row (row xs : List PrizeDisk) (nonempty : row ≠ [])
+    (same : OneCenter row) (apart : ApartCenters row xs) :
+    (partitionCenters (row ++ xs)).1 = (partitionCenters xs).1 ++ [row] := by
+  induction row with
+  | nil => exact False.elim (nonempty rfl)
+  | cons a row ih =>
+    have miss : ∀ b ∈ (partitionCenters xs).1.flatten, diskKey a ≠ diskKey b :=
+      fun b hb => apart a (by simp) b ((partition_perm xs).mem_iff.mp hb)
+    change (placeDisk a (partitionCenters (row ++ xs)).1).1 = _
+    cases row with
+    | nil =>
+      have e := place_beyond a _ [] (partition_filled xs) miss
+      simpa [placeDisk] using e
+    | cons b bs =>
+      have tail := ih (by simp)
+        (fun x hx y hy => same x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy))
+        (fun x hx => apart x (List.mem_cons_of_mem _ hx))
+      rw [tail,place_beyond a _ _ (partition_filled xs) miss]
+      simp [placeDisk,same a (by simp) b (by simp)]
+
+theorem rebuild_rows (gs : CenterRows) (ok : CenterGroups gs) (full : FilledRows gs) :
+    (partitionCenters gs.flatten).1 = gs.reverse := by
+  induction gs with
+  | nil => rfl
+  | cons row gs ih =>
+    obtain ⟨same,apart,rest⟩ := ok
+    have tail : FilledRows gs := fun r hr => full r (List.mem_cons_of_mem _ hr)
+    rw [List.flatten_cons,insert_new_row row _ (full row (by simp)) same apart,
+      ih rest tail,List.reverse_cons]
+
+def replayRows (gs : CenterRows) := gs.reverse.flatten
+
+theorem replay_exact (gs : CenterRows) (ok : CenterGroups gs) (full : FilledRows gs) :
+    (partitionCenters (replayRows gs)).1 = gs := by
+  have p := (List.reverse_perm gs).symm
+  rw [replayRows,rebuild_rows _ (groups_move p ok) (filled_move p full),List.reverse_reverse]
+
+def frequencyInput (xs : List PrizeDisk) :=
+  replayRows (byFrequency (partitionCenters xs).1)
+
+theorem frequency_input_perm (xs : List PrizeDisk) : (frequencyInput xs).Perm xs :=
+  (flat_rows_perm ((List.reverse_perm _).trans (frequency_perm _))).trans (partition_perm xs)
+
+theorem frequency_input_rows (xs : List PrizeDisk) :
+    (partitionCenters (frequencyInput xs)).1 = byFrequency (partitionCenters xs).1 := by
+  have p := (frequency_perm (partitionCenters xs).1).symm
+  exact replay_exact _ (groups_move p (partition_groups xs)) (filled_move p (partition_filled xs))
+
+theorem frequency_input_cost (xs : List PrizeDisk) :
+    (partitionCenters (frequencyInput xs)).2 + centerCount xs =
+      pairFloor (partitionCenters xs).1 := by
+  have e := exact_group_cost (frequencyInput xs)
+  unfold centerCount at *
+  rw [frequency_input_rows,(load_optimal_iff _).mpr (frequency_sorted _),
+    pairFloor_perm (frequency_perm _),(frequency_perm _).length_eq] at e
+  exact e.symm
+
+theorem replay_improves (xs : List PrizeDisk) :
+    (partitionCenters (frequencyInput xs)).2 ≤ (partitionCenters xs).2 := by
+  have bound := pairFloor_lower (partitionCenters xs).1
+  rw [← frequency_input_cost,exact_group_cost] at bound
+  omega
+
+theorem replay_winners (xs : List PrizeDisk) (d : Nat) :
+    (winnersAt (frequencyInput xs) d).length = (winnersAt xs d).length :=
+  winner_length_perm (frequency_input_perm xs) d
+
+theorem replay_value (xs : List PrizeDisk) (d : Nat) :
+    bonusValue (frequencyInput xs) d = bonusValue xs d :=
+  prize_invariant ((frequency_input_perm xs).map (bonus d))
+
 end Packing
