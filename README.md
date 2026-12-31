@@ -27,7 +27,7 @@ The middle column records checked results. The last column lists work remaining 
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
-| Graphs | Second distinct edit cost for every one-edge subdivision | Which cuts attain the second cost? |
+| Graphs | Exact cut scoring and second-cost criteria | Which vertex can switch at the second cost? |
 
 ### A first joint project — certified packing search
 
@@ -595,9 +595,15 @@ For original parts a+1 and b+1 with a,b positive, SecondCost requires a witness 
 
 For unequal parts, move the new vertex to the other side. For equal parts this merely exchanges two optima. Changing the original split instead creates disagreements across a cut of the old vertices. Combining their product bound with the edit count at the new vertex gives the lower bound 3k. Moving one old endpoint and placing the new vertex opposite both endpoints attains it. The five-cycle is checked separately using all 16 anchored assignments.
 
+### Scoring arbitrary subdivisions
+
+Write N = a+b+2 for the original order, d for the number of original vertices switching sides and q for edits incident to the new vertex. Put c = 1 when the old endpoints are separated and 0 otherwise. Extremal.subdivision_formula proves that the edit cost plus one equals d(N−d) + q + 2c. The correction removes the contribution of the original edge before accounting for its absence. Extremal.score_exact certifies the executable formula. Direct enumeration agreed for all 7,200 Boolean assignments across 1 ≤ a,b ≤ 4.
+
+For a=b=k ≥ 2, balanced_runner_iff characterizes cost 3k by two simultaneous tests. Either d=1 or d=N−1, and q+2c=k. Thus exactly one original vertex switches after a possible exchange of the side names. For unequal a,b both at least two, unequal_runner_iff requires keeping the original split and placing the new vertex on the smaller side.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,718 nonblank lines and 1,021 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 9,868 nonblank lines and 1,032 theorem declarations including private lemmas.
 
 ```sh
 lake build

@@ -1983,4 +1983,170 @@ theorem small_second : SecondCost (subdivided 1) (List.range 5) 3 5 := by
   rw [← same_cost (anchored_rep s)] at ne
   omega
 
+def switched (a : Nat) (s : Nat → Bool) (i : Nat) := naturalSide a i != s i
+
+def switchCount (a b : Nat) (s : Nat → Bool) :=
+  ((core a b).filter (switched a s)).length
+
+def centerCost (a b : Nat) (s : Nat → Bool) :=
+  degree (edits (subdivided a) s) (core a b) 0
+
+def splitPenalty (s : Nat → Bool) := 2 * (cutGraph s 1 2).toNat
+
+theorem core_correction (a b : Nat) (s : Nat → Bool) :
+    edges (edits (subdivided a) s) (core a b) + 1 =
+      edges (edits (cutGraph (naturalSide a)) s) (core a b) + splitPenalty s := by
+  let rest := leftBlock a ++ rightBlock a b
+  let f := edits (subdivided a) s
+  let g := edits (cutGraph (naturalSide a)) s
+  have matchRow : ∀ i ∈ core a b, ∀ j ∈ rest, f i j = g i j := by
+    intro i hi j hj
+    have eq := natural_match hi hj
+    simp only [edits,bne_eq_false_iff_eq] at eq
+    unfold f g edits
+    rw [eq]
+  have same (i : Nat) (hi : i ∈ core a b) : degree f rest i = degree g rest i :=
+    congrArg List.length (List.filter_congr (matchRow i hi))
+  have tail : edges f rest = edges g rest :=
+    edges_congr (fun i hi => matchRow i (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hi)))
+  change edges f (1 :: 2 :: rest) + 1 = edges g (1 :: 2 :: rest) + splitPenalty s
+  have one : 1 ∈ core a b := by simp [core]
+  have two : 2 ∈ core a b := by simp [core]
+  simp only [edges,degree_cons,tail,same 1 one,same 2 two]
+  have pair : (f 1 2).toNat + 1 = (g 1 2).toNat + splitPenalty s := by
+    change (false != cutGraph s 1 2).toNat + 1 =
+      (true != cutGraph s 1 2).toNat + 2 * (cutGraph s 1 2).toNat
+    cases cutGraph s 1 2 <;> rfl
+  omega
+
+theorem switch_bound (a b : Nat) (s : Nat → Bool) :
+    switchCount a b s ≤ a+b+2 := by
+  rw [← core_size]
+  exact List.length_filter_le _ _
+
+theorem subdivision_formula (a b : Nat) (s : Nat → Bool) :
+    edges (edits (subdivided a) s) (List.range (3+a+b)) + 1 =
+      switchCount a b s * (a+b+2 - switchCount a b s) + centerCost a b s + splitPenalty s := by
+  have eq := core_correction a b s
+  rw [cut_disagreement,cut_size] at eq
+  have sizes := split_count (switched a s) (core a b)
+  rw [core_size] at sizes
+  have complement : ((core a b).filter (fun i => !switched a s i)).length =
+      a+b+2 - switchCount a b s := by
+    unfold switchCount
+    omega
+  change edges (edits (subdivided a) s) (core a b) + 1 =
+    switchCount a b s * ((core a b).filter (fun i => !switched a s i)).length +
+      splitPenalty s at eq
+  rw [complement] at eq
+  rw [block_range]
+  change centerCost a b s + edges (edits (subdivided a) s) (core a b) + 1 = _
+  omega
+
+def scoreSplit (a b : Nat) (s : Nat → Bool) :=
+  let d := switchCount a b s
+  d * (a+b+2-d) + centerCost a b s + splitPenalty s - 1
+
+theorem score_exact (a b : Nat) (s : Nat → Bool) :
+    scoreSplit a b s = edges (edits (subdivided a) s) (List.range (3+a+b)) := by
+  unfold scoreSplit
+  dsimp only
+  rw [← subdivision_formula,Nat.add_sub_cancel]
+
+theorem two_switch_bound {d n : Nat} (lo : 2 ≤ d) (hi : d+2 ≤ n) :
+    2*(n-2) ≤ d*(n-d) := by
+  have h := Nat.mul_le_mul_right (n-d-2) lo
+  have e := Nat.mul_sub d (n-d) 2
+  have m := Nat.mul_le_mul_left d (show 2 ≤ n-d by omega)
+  rw [Nat.mul_two] at e m
+  omega
+
+theorem multiple_switch_cost {a b : Nat} {s : Nat → Bool}
+    (lo : 2 ≤ switchCount a b s) (hi : switchCount a b s ≤ a+b) :
+    2*(a+b) ≤ edges (edits (subdivided a) s) (List.range (3+a+b)) + 1 := by
+  have lower := two_switch_bound (n:=a+b+2) lo (by omega)
+  rw [subdivision_formula]
+  omega
+
+theorem switch_zero_agrees {a b : Nat} {s : Nat → Bool}
+    (extreme : switchCount a b s = 0 ∨ switchCount a b s = a+b+2) :
+    agreesCore a b s := by
+  have eq : edges (cutGraph (switched a s)) (core a b) = 0 := by
+    have size := split_count (switched a s) (core a b)
+    rw [core_size] at size
+    unfold switchCount at extreme
+    rw [cut_size]
+    rcases extreme with h | h
+    · rw [h,Nat.zero_mul]
+    · rw [show ((core a b).filter (fun i => !switched a s i)).length = 0 by omega,
+        Nat.mul_zero]
+  have sym : SymmetricOn (cutGraph (switched a s)) (core a b) := by
+    intro i _ j _
+    unfold cutGraph
+    cases switched a s i <;> cases switched a s j <;> rfl
+  have diag : ∀ i ∈ core a b, cutGraph (switched a s) i i = false := by
+    intro i _
+    simp [cutGraph]
+  intro i hi j hj
+  have same := zero_edges sym diag eq i hi j hj
+  simp only [cutGraph,switched] at same ⊢
+  cases u : naturalSide a i <;> cases v : naturalSide a j <;>
+    cases x : s i <;> cases y : s j <;> simp [u,v,x,y] at same ⊢
+
+theorem single_switch_product {a b : Nat} {s : Nat → Bool}
+    (one : switchCount a b s = 1 ∨ switchCount a b s = a+b+1) :
+    switchCount a b s * (a+b+2-switchCount a b s) = a+b+1 := by
+  rcases one with h | h
+  · rw [h,Nat.one_mul]; omega
+  · rw [h,show a+b+2-(a+b+1) = 1 by omega,Nat.mul_one]
+
+theorem balanced_runner_shape {k : Nat} (big : 2 ≤ k) (s : Nat → Bool)
+    (cost : scoreSplit k k s = 3*k) :
+    switchCount k k s = 1 ∨ switchCount k k s = k+k+1 := by
+  rw [score_exact] at cost
+  have bound := switch_bound k k s
+  have no : ¬ (switchCount k k s = 0 ∨ switchCount k k s = k+k+2) := by
+    intro extreme
+    rw [aligned_cost _ _ _ (switch_zero_agrees extreme)] at cost
+    simp only [ite_self] at cost
+    omega
+  by_cases lo : 2 ≤ switchCount k k s
+  · by_cases hi : switchCount k k s ≤ k+k
+    · have h := multiple_switch_cost lo hi
+      omega
+    · omega
+  · omega
+
+theorem balanced_runner_iff {k : Nat} (big : 2 ≤ k) (s : Nat → Bool) :
+    scoreSplit k k s = 3*k ↔
+      (switchCount k k s = 1 ∨ switchCount k k s = k+k+1) ∧
+        centerCost k k s + splitPenalty s = k := by
+  have eq := subdivision_formula k k s
+  constructor
+  · intro cost
+    have shape := balanced_runner_shape big s cost
+    rw [single_switch_product shape] at eq
+    rw [score_exact] at cost
+    exact ⟨shape,by omega⟩
+  · rintro ⟨shape,extra⟩
+    rw [single_switch_product shape] at eq
+    rw [score_exact]
+    omega
+
+theorem unequal_runner_iff {a b : Nat} (ha : 2 ≤ a) (hb : 2 ≤ b) (s : Nat → Bool) :
+    scoreSplit a b s = max a b + 2 ↔
+      agreesCore a b s ∧ (if s 0 = s 1 then b else a) = max a b := by
+  rw [score_exact]
+  constructor
+  · intro eq
+    have h : agreesCore a b s := by
+      apply Classical.byContradiction
+      intro diff
+      have lower := changed_split_lower (by omega : 0 < a) (by omega : 0 < b) diff
+      omega
+    rw [aligned_cost _ _ _ h] at eq
+    exact ⟨h,by omega⟩
+  · rintro ⟨h,eq⟩
+    rw [aligned_cost _ _ _ h,eq]
+
 end Extremal
