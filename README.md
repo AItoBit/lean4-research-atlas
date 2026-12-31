@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Two reward comparisons per record for pregrouped centers | How can we certify the grouping step? |
+| Geometry | Certified grouping and filtering of arbitrary records | When is the grouping bound tight? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -841,9 +841,15 @@ Assume every nonempty group contains records from one rational center and each c
 
 Theorem `groupedScan_cost` counts one comparison per maximum update and one per threshold test. This excludes forming and validating groups, list operations and the subsequent search for winners. The square benchmark counts all pairs, including self-pairs, without early exits. It is not a timing measurement. Theorem `groupedScan_winners` preserves the ordered winner list relative to the flattened groups. The example `split_center_failure` shows why a center split across groups can leave a dominated record in the output.
 
+### Starting with unordered records
+
+The function `centerPipeline` accepts arbitrary records. Working from right to left, it inserts each record into the first row whose representative has the same reduced rational center, creating a new row on a miss. Theorems `partition_perm` and `partition_groups` show that the rows contain exactly the original records with their multiplicities and satisfy both hypotheses of the two-pass filter.
+
+For n inputs, `pipeline_counts` bounds center equality tests by n(n−1)/2 and gives exactly 2n reward comparisons. For example, 100 records require at most 4,950 center tests followed by 200 reward comparisons. These counts exclude the arithmetic cost of reducing coordinates and the search for optimal selections. Grouping may reorder the records. Theorems `pipeline_value` and `pipeline_winners` preserve the optimal value and number of winning selections for every natural bonus.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 13,943 nonblank lines and 1,444 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,061 nonblank lines and 1,456 theorem declarations including private lemmas.
 
 ```sh
 lake build

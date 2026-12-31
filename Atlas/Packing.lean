@@ -7585,4 +7585,138 @@ theorem split_center_failure :
     let gs : List (List PrizeDisk) := [[(p,1)],[(p,3)]]
     (groupedScan gs).1 ≠ elite gs.flatten := by decide
 
+abbrev CenterRows := List (List PrizeDisk)
+
+def placeDisk (a : PrizeDisk) : CenterRows → CenterRows × Nat
+  | [] => ([[a]],0)
+  | []::gs => placeDisk a gs
+  | (x::xs)::gs =>
+    if diskKey a = diskKey x then ((a::x::xs)::gs,1)
+    else
+      let r := placeDisk a gs
+      ((x::xs)::r.1,r.2+1)
+
+theorem place_perm (a : PrizeDisk) (gs : CenterRows) :
+    (placeDisk a gs).1.flatten.Perm (a::gs.flatten) := by
+  induction gs with
+  | nil => exact List.Perm.refl _
+  | cons row gs ih =>
+    cases row with
+    | nil => simpa [placeDisk] using ih
+    | cons x xs =>
+      rw [placeDisk]
+      split
+      · exact List.Perm.refl _
+      · have p : ((x::xs) ++ [a]).Perm ([a] ++ (x::xs)) := List.perm_append_comm
+        have q := p.append_right gs.flatten
+        rw [List.append_assoc,List.append_assoc] at q
+        exact (ih.append_left (x::xs)).trans q
+
+theorem place_cost (a : PrizeDisk) (gs : CenterRows) :
+    (placeDisk a gs).2 ≤ gs.flatten.length := by
+  induction gs with
+  | nil => exact Nat.le_refl _
+  | cons row gs ih =>
+    cases row with
+    | nil => simpa [placeDisk] using ih
+    | cons x xs =>
+      rw [placeDisk]
+      split <;> simp only [List.flatten_cons,List.length_append,List.length_cons] <;> omega
+
+theorem singleton_center (a : PrizeDisk) : CenterGroups [[a]] := by
+  simp [CenterGroups,OneCenter,ApartCenters]
+
+theorem place_groups (a : PrizeDisk) (gs : CenterRows) (ok : CenterGroups gs) :
+    CenterGroups (placeDisk a gs).1 := by
+  induction gs with
+  | nil => exact singleton_center a
+  | cons row gs ih =>
+    obtain ⟨same,apart,rest⟩ := ok
+    cases row with
+    | nil => exact ih rest
+    | cons x xs =>
+      rw [placeDisk]
+      split
+      · rename_i h
+        have key : ∀ b ∈ a::x::xs, diskKey b = diskKey x := by
+          intro b hb
+          rcases List.mem_cons.mp hb with rfl | m
+          · exact h
+          · exact same b m x (by simp)
+        refine ⟨fun b hb c hc => (key b hb).trans (key c hc).symm,?_,rest⟩
+        intro b hb c hc eq
+        exact apart x (by simp) c hc ((key b hb).symm.trans eq)
+      · rename_i h
+        refine ⟨same,?_,ih rest⟩
+        intro b hb c hc eq
+        rcases List.mem_cons.mp ((place_perm a gs).mem_iff.mp hc) with rfl | m
+        · exact h (eq.symm.trans (same b hb x (by simp)))
+        · exact apart b hb c m eq
+
+def partitionCenters : List PrizeDisk → CenterRows × Nat
+  | [] => ([],0)
+  | a::xs =>
+    let r := partitionCenters xs
+    let s := placeDisk a r.1
+    (s.1,s.2+r.2)
+
+theorem partition_perm (xs : List PrizeDisk) :
+    (partitionCenters xs).1.flatten.Perm xs := by
+  induction xs with
+  | nil => exact List.Perm.refl _
+  | cons a xs ih => exact (place_perm a (partitionCenters xs).1).trans (.cons a ih)
+
+theorem partition_groups (xs : List PrizeDisk) :
+    CenterGroups (partitionCenters xs).1 := by
+  induction xs with
+  | nil => trivial
+  | cons a xs ih => exact place_groups a _ ih
+
+theorem partition_cost (xs : List PrizeDisk) :
+    2 * (partitionCenters xs).2 + xs.length ≤ xs.length * xs.length := by
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons a xs ih =>
+    have step := place_cost a (partitionCenters xs).1
+    rw [(partition_perm xs).length_eq] at step
+    simp only [partitionCenters,List.length_cons,Nat.succ_mul,Nat.mul_succ]
+    omega
+
+def centerPipeline (xs : List PrizeDisk) :=
+  let g := partitionCenters xs
+  let r := groupedScan g.1
+  (r.1,g.2,r.2)
+
+theorem pipeline_counts (xs : List PrizeDisk) :
+    2 * (centerPipeline xs).2.1 + xs.length ≤ xs.length * xs.length ∧
+    (centerPipeline xs).2.2 = 2 * xs.length := by
+  refine ⟨partition_cost xs,?_⟩
+  simp only [centerPipeline,groupedScan_cost,(partition_perm xs).length_eq]
+
+theorem encode_roundtrip (xs : List PrizeDisk) : expandBlocks (encodeRuns xs) = xs := by
+  induction xs with
+  | nil => rfl
+  | cons a xs ih =>
+    change expandBlocks (pushRun a 1 (encodeRuns xs)) = _
+    rw [pushRun_expand,ih]
+    rfl
+
+theorem winner_length_perm {xs ys : List PrizeDisk} (p : xs.Perm ys) (d : Nat) :
+    (winnersAt xs d).length = (winnersAt ys d).length := by
+  have q : (expandBlocks (encodeRuns xs)).Perm (expandBlocks (encodeRuns ys)) := by
+    rwa [encode_roundtrip,encode_roundtrip]
+  have e := winners_permutation q d
+  rwa [block_winners_exact,block_winners_exact,encode_roundtrip,encode_roundtrip] at e
+
+theorem pipeline_winners (xs : List PrizeDisk) (d : Nat) :
+    (winnersAt (centerPipeline xs).1 d).length = (winnersAt xs d).length := by
+  unfold centerPipeline
+  simp only [groupedScan_winners _ (partition_groups xs)]
+  exact winner_length_perm (partition_perm xs) d
+
+theorem pipeline_value (xs : List PrizeDisk) (d : Nat) :
+    bonusValue (centerPipeline xs).1 d = bonusValue xs d := by
+  simp only [centerPipeline,groupedScan_exact _ (partition_groups xs),elite_value]
+  exact prize_invariant ((partition_perm xs).map (bonus d))
+
 end Packing
