@@ -8673,4 +8673,114 @@ theorem histogram_example :
     costMultiplicity xs 6 = 2 ∧ costMultiplicity xs 7 = 2 ∧ costMultiplicity xs 8 = 2 := by
   decide
 
+def discoveryOrders (xs : List PrizeDisk) :=
+  rowOrders (centerCount xs) (partitionCenters xs).1
+
+def discoveryCost (xs : List PrizeDisk) (gs : CenterRows) :=
+  rowLoad gs - centerCount xs
+
+def mirrorBudget (xs : List PrizeDisk) :=
+  (centerCount xs + 1) * xs.length - 2 * centerCount xs
+
+theorem order_member (xs : List PrizeDisk) (gs : CenterRows) :
+    gs ∈ discoveryOrders xs ↔ gs.Perm (partitionCenters xs).1 :=
+  rowOrders_exact _ _ _ rfl
+
+theorem reverse_orders (xs : List PrizeDisk) :
+    (discoveryOrders xs).Perm ((discoveryOrders xs).map List.reverse) := by
+  have nd : (discoveryOrders xs).Nodup :=
+    rowOrders_unique _ _ (occupied_distinct _ (partition_groups xs) (partition_filled xs))
+  have sub : discoveryOrders xs ⊆ (discoveryOrders xs).map List.reverse := by
+    intro gs h
+    have p := (List.reverse_perm gs).trans ((order_member xs gs).mp h)
+    exact List.mem_map.mpr ⟨gs.reverse,(order_member _ _).mpr p,List.reverse_reverse _⟩
+  rcases capacity_cases nd _ sub with lt | perm
+  · rw [List.length_map] at lt
+    exact False.elim (Nat.lt_irrefl _ lt)
+  · exact perm
+
+theorem occupied_load (gs : CenterRows) (ok : CenterGroups gs) (full : FilledRows gs) :
+    gs.length ≤ rowLoad gs := by
+  have e := exact_group_cost (replayRows gs)
+  unfold centerCount at e
+  rw [replay_exact _ ok full] at e
+  omega
+
+theorem mirror_pair (xs : List PrizeDisk) {gs : CenterRows} (h : gs ∈ discoveryOrders xs) :
+    discoveryCost xs gs + discoveryCost xs gs.reverse = mirrorBudget xs := by
+  have p := (order_member _ _).mp h
+  have q := (List.reverse_perm gs).trans p
+  have lower {rs : CenterRows} (e : rs.Perm (partitionCenters xs).1) :
+      centerCount xs ≤ rowLoad rs := by
+    have b := occupied_load rs (groups_move e.symm (partition_groups xs))
+      (filled_move e.symm (partition_filled xs))
+    rw [e.length_eq] at b
+    exact b
+  have a := lower p
+  have b := lower q
+  have eq := reverse_load_sum gs
+  have len : gs.length = centerCount xs := p.length_eq
+  rw [len,((flat_rows_perm p).trans (partition_perm xs)).length_eq] at eq
+  unfold discoveryCost mirrorBudget
+  omega
+
+theorem mirror_weight (xs : List PrizeDisk) (f : Nat → Nat) :
+    totalWeight (groupingCosts xs) f =
+      totalWeight (discoveryOrders xs) (fun gs => f (discoveryCost xs gs.reverse)) := by
+  change totalWeight ((discoveryOrders xs).map (discoveryCost xs)) f = _
+  rw [weight_map,weight_perm (reverse_orders xs),weight_map]
+
+theorem histogram_symmetry (xs : List PrizeDisk) (c d : Nat)
+    (pair : c + d = mirrorBudget xs) :
+    costMultiplicity xs c = costMultiplicity xs d := by
+  unfold costMultiplicity
+  rw [mirror_weight]
+  change _ = totalWeight ((discoveryOrders xs).map (discoveryCost xs)) _
+  rw [weight_map]
+  apply weight_congr
+  intro gs h
+  have e := mirror_pair xs h
+  have iffEq : c = discoveryCost xs gs.reverse ↔ d = discoveryCost xs gs := by omega
+  simp only [iffEq]
+
+theorem reflected_attainable (xs : List PrizeDisk) (c d : Nat)
+    (pair : c + d = mirrorBudget xs) :
+    c ∈ sparseCosts xs ↔ d ∈ sparseCosts xs := by
+  rw [sparse_costs_exact,sparse_costs_exact,← multiplicity_positive,
+    ← multiplicity_positive,histogram_symmetry xs c d pair]
+
+theorem uniform_order_mean (xs : List PrizeDisk) :
+    2 * totalWeight (groupingCosts xs) id =
+      orderFactorial (centerCount xs) * mirrorBudget xs := by
+  have forward : totalWeight (groupingCosts xs) id =
+      totalWeight (discoveryOrders xs) (discoveryCost xs) :=
+    weight_map (discoveryOrders xs) (discoveryCost xs) id
+  have backward := mirror_weight xs id
+  have count : (discoveryOrders xs).length = orderFactorial (centerCount xs) :=
+    rowOrders_count _ _ rfl
+  calc
+    _ = totalWeight (discoveryOrders xs) (discoveryCost xs) +
+        totalWeight (discoveryOrders xs) (fun gs => discoveryCost xs gs.reverse) := by
+          simp only [id_eq] at backward
+          omega
+    _ = totalWeight (discoveryOrders xs) (fun _ => mirrorBudget xs) := by
+          rw [← weight_add]
+          apply weight_congr
+          intro gs h
+          exact mirror_pair xs h
+    _ = _ := by rw [constant_mass,count]
+
+theorem extrema_budget (xs : List PrizeDisk) :
+    (partitionCenters (frequencyInput xs)).2 + (partitionCenters (slowInput xs)).2 =
+      mirrorBudget xs := by
+  have b := opposite_budget (frequencyInput xs)
+  rw [center_count_perm (frequency_input_perm xs),(frequency_input_perm xs).length_eq] at b
+  unfold slowInput mirrorBudget
+  omega
+
+theorem extreme_multiplicity (xs : List PrizeDisk) :
+    costMultiplicity xs (partitionCenters (frequencyInput xs)).2 =
+      costMultiplicity xs (partitionCenters (slowInput xs)).2 :=
+  histogram_symmetry xs _ _ (extrema_budget xs)
+
 end Packing

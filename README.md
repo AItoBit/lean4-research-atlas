@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | A histogram counts distinct center orders at each cost | Can we compute the histogram without enumerating all labeled orders? |
+| Geometry | Reflection symmetry and exact mean over uniform center orders | What changes under a uniform shuffle of records? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -895,9 +895,15 @@ For centers A, B and C with frequencies 2, 2 and 1, the orders ABC and BAC cost 
 
 Theorem `occupied_distinct` establishes that different occupied rows cannot coincide. Theorem `rowOrders_unique` excludes duplicate orders. Theorem `multiplicity_positive` links positive bins to realizable costs, and `histogram_total` gives exactly g! orders for g centers, including one empty order at g = 0. This reference algorithm enumerates labeled orders. It does not count interleavings of raw records or model their probability distribution.
 
+### The average can be an impossible cost
+
+Let B = (g+1)n − 2g for n records and g occupied centers. Reversal permutes the discovery orders and pairs each cost c with B−c. Theorem `histogram_symmetry` gives equal multiplicities for these two bins, including the minimum and maximum. Theorem `uniform_order_mean` expresses the mean B/2 using integer arithmetic by doubling the total cost and comparing it with g! times B.
+
+With three copies of A and one of B, the two discovery orders cost 3 and 5. Their mean is 4, although no order costs 4. A uniform shuffle of the records weights the orders differently. The scan starts at the rightmost record, which is A in three of the four possible placements of B. The resulting average is (3×3 + 1×5)/4 = 3.5. This last calculation is a worked example. The Lean mean theorem assumes uniform discovery orders.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 14,913 nonblank lines and 1,536 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 15,010 nonblank lines and 1,546 theorem declarations including private lemmas.
 
 ```sh
 lake build
