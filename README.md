@@ -221,9 +221,15 @@ With table #[2,3], the row [4,5,9] has claims [drop 0, keep, drop 1]. Cutting af
 
 Packing.unit_optimum proves that a square of nonnegative integer side s holds exactly floor(s/2)² unit disks at maximum when centers are integral and tangencies are allowed. Pair consecutive allowed coordinates starting at 1. Each resulting tile has squared diameter at most two, while two centers need squared distance at least four. Packing.tile_bound also proves that equality fills every tile. Packing.unitGrid attains equality by choosing both coordinates odd. The result does not extend by this argument to unrestricted real centers.
 
+### Uniqueness up to permutation
+
+Packing.rigidity_iff classifies every nonnegative integer side. At even sides, choose any odd grid point and isolate each coordinate in its own singleton bin. Pair the remaining coordinates on either side. Every optimal set fills the singleton tile. Repeating this argument forces the full grid. At odd sides from 3 onward the diagonal shift by (1,1) gives a different optimum. Sides 0 and 1 both have only the empty optimum.
+
+As an independent finite check, enumerating all subsets of the optimal size and rejecting pairs with squared distance below four gives 1, 1, 1, 4, 1, 79 and 1 sets for sides 0 through 6 respectively. These counts are experimental.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,711 nonblank lines and 574 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,829 nonblank lines and 585 theorem declarations including private lemmas.
 
 ```sh
 lake build
