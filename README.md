@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Selection by rank terminates and returns consecutive primes | Can expansion reuse earlier block counts? |
+| Primes | Resumable prime search with exact window counts | Can adjacent windows share the base prime list? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -129,9 +129,15 @@ Index zero denotes 2. A bounded query skips a block by subtracting its prime cou
 
 The executable nthPrime expands a failed search of length m to length 2m+1. A witness from the infinitude of primes bounds the termination measure only. The algorithm recomputes the prefix on each retry. Results are independent of starting length and block width. Index 999 gives 7919. Theorem nthPrime_consecutive connects adjacent outputs to the original gap checker.
 
+### Resuming without rebuilding the candidate prefix
+
+The function resumePrime starts at s at least two with a zero-based index i. Its answer has global index primeBelow s + i. On a miss, the search subtracts the number of primes in [s, 2s) and starts at 2s. Theorem resume_shift allows an arbitrary window length when the window misses. Theorem streaming_correct proves agreement with nthPrime for every index.
+
+For answer p, streaming_cost gives exactly floor(log2 p) windows containing 2^(floor(log2 p)+1) - 2 candidate positions in total. For index 999 the answer is 7919, reached after 12 windows covering 8190 positions. The count excludes generating the base primes, which is repeated for each window. It does not measure runtime.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,627 nonblank lines and 355 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,775 nonblank lines and 370 theorem declarations including private lemmas.
 
 ```sh
 lake build

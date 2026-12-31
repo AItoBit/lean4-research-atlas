@@ -2645,4 +2645,171 @@ theorem nthPrime_consecutive (i : Nat) :
     have right := primeBelow_strict h hi
     omega
 
+def window (s len : Nat) := segment (basePrimes (s+len)) s len
+
+theorem window_prefix {s : Nat} (lo : 2 ≤ s) (len : Nat) :
+    (List.range s).filter prime ++ window s len =
+      (List.range (s+len)).filter prime := by
+  rw [window,segment_correct lo (by omega),primeSchedule,
+    List.range_eq_range',List.range_eq_range',← List.range'_append,
+    List.filter_append,Nat.one_mul,Nat.zero_add]
+  congr 1
+  exact List.filter_congr (fun p _ => fast_correct p)
+
+theorem window_count {s : Nat} (lo : 2 ≤ s) (len : Nat) :
+    primeBelow s + (window s len).length = primeBelow (s+len) := by
+  have eq := congrArg List.length (window_prefix lo len)
+  rw [List.length_append] at eq
+  exact eq
+
+theorem window_index {s : Nat} (lo : 2 ≤ s) (len i : Nat) :
+    (window s len)[i]? =
+      ((List.range (s+len)).filter prime)[primeBelow s+i]? := by
+  rw [← window_prefix lo len,List.getElem?_append_right
+    (by unfold primeBelow; omega)]
+  unfold primeBelow
+  rw [show ((List.range s).filter prime).length + i - ((List.range s).filter prime).length = i by omega]
+
+theorem window_hit {s len i p : Nat} (lo : 2 ≤ s) :
+    (window s len)[i]? = some p ↔
+      prime p = true ∧ p < s+len ∧ primeBelow p = primeBelow s+i := by
+  rw [window_index lo,prefix_rank]
+
+theorem window_miss {s len i : Nat} (lo : 2 ≤ s) :
+    (window s len)[i]? = none ↔ primeBelow (s+len) ≤ primeBelow s+i := by
+  rw [List.getElem?_eq_none_iff]
+  have := window_count lo len
+  omega
+
+theorem residual_rank {s len i : Nat} (lo : 2 ≤ s)
+    (miss : (window s len)[i]? = none) :
+    primeBelow (s+len) + (i-(window s len).length) = primeBelow s+i := by
+  have bound := (window_miss lo).mp miss
+  have eq := window_count lo len
+  omega
+
+theorem window_progress {s i : Nat} (lo : 2 ≤ s)
+    (miss : (window s s)[i]? = none) :
+    rankBound (primeBelow (s+s) + (i-(window s s).length)) - (s+s) <
+      rankBound (primeBelow s+i) - s := by
+  rw [residual_rank lo miss]
+  have high : primeBelow s+i < primeBelow (rankBound (primeBelow s+i)) :=
+    Classical.choose_spec (rank_unbounded _)
+  have low := (window_miss lo).mp miss
+  by_cases le : rankBound (primeBelow s+i) ≤ s+s
+  · have := primeBelow_mono le
+    omega
+  · omega
+
+def resumePrime (s i : Nat) (lo : 2 ≤ s) : Nat :=
+  let part := window s s
+  match _h : part[i]? with
+  | some p => p
+  | none => resumePrime (s+s) (i-part.length) (by omega)
+termination_by rankBound (primeBelow s+i) - s
+decreasing_by exact window_progress lo _h
+
+theorem resume_spec (s i : Nat) (lo : 2 ≤ s) :
+    prime (resumePrime s i lo) = true ∧
+    primeBelow (resumePrime s i lo) = primeBelow s+i := by
+  rw [resumePrime]
+  split
+  next p h =>
+    obtain ⟨hp,_,rank⟩ := (window_hit lo).mp h
+    exact ⟨hp,rank⟩
+  next h =>
+    have step := resume_spec (s+s) (i-(window s s).length) (by omega)
+    rw [residual_rank lo h] at step
+    exact step
+termination_by rankBound (primeBelow s+i) - s
+decreasing_by
+  rename_i miss
+  exact window_progress lo miss
+
+def streamingPrime (i : Nat) := resumePrime 2 i (by decide)
+
+theorem resume_eq (s i : Nat) (lo : 2 ≤ s) :
+    resumePrime s i lo = nthPrime (primeBelow s+i) := by
+  obtain ⟨hp,rank⟩ := resume_spec s i lo
+  obtain ⟨hq,eq⟩ := nthPrime_spec (primeBelow s+i)
+  exact rank_unique hp hq (rank.trans eq.symm)
+
+theorem streaming_correct (i : Nat) : streamingPrime i = nthPrime i := by
+  rw [streamingPrime,resume_eq,show primeBelow 2 = 0 by decide,Nat.zero_add]
+
+theorem resume_lower (s i : Nat) (lo : 2 ≤ s) : s ≤ resumePrime s i lo := by
+  obtain ⟨hp,rank⟩ := resume_spec s i lo
+  by_cases lt : resumePrime s i lo < s
+  · have := primeBelow_strict hp lt
+    omega
+  · omega
+
+theorem resume_shift {s len i : Nat} (lo : 2 ≤ s)
+    (miss : (window s len)[i]? = none) :
+    resumePrime s i lo = resumePrime (s+len) (i-(window s len).length) (by omega) := by
+  rw [resume_eq,resume_eq,residual_rank lo miss]
+
+inductive WindowRun : Nat → Nat → Nat → Nat → Nat → Prop where
+  | hit {s i p} (lo : 2 ≤ s) (found : (window s s)[i]? = some p) :
+      WindowRun s i p 1 s
+  | skip {s i p rounds work} (lo : 2 ≤ s) (miss : (window s s)[i]? = none)
+      (tail : WindowRun (s+s) (i-(window s s).length) p rounds work) :
+      WindowRun s i p (rounds+1) (s+work)
+
+theorem window_run (s i : Nat) (lo : 2 ≤ s) :
+    ∃ rounds work, WindowRun s i (resumePrime s i lo) rounds work := by
+  cases h : (window s s)[i]? with
+  | none =>
+    obtain ⟨r,w,tail⟩ := window_run (s+s) (i-(window s s).length) (by omega)
+    rw [resume_shift lo h]
+    exact ⟨r+1,s+w,WindowRun.skip lo h tail⟩
+  | some p =>
+    obtain ⟨hp,_,rank⟩ := (window_hit lo).mp h
+    obtain ⟨hq,eq⟩ := resume_spec s i lo
+    rw [rank_unique hq hp (eq.trans rank.symm)]
+    exact ⟨1,s,WindowRun.hit lo h⟩
+termination_by rankBound (primeBelow s+i) - s
+decreasing_by
+  rename_i miss
+  exact window_progress lo miss
+
+theorem window_work {s i p rounds work : Nat} (run : WindowRun s i p rounds work) :
+    s+work = s*2^rounds ∧ p < s+work ∧ s+work ≤ 2*p := by
+  induction run with
+  | @hit start idx x lo found =>
+    obtain ⟨hp,upper,rank⟩ := (window_hit lo).mp found
+    have le : start ≤ x := by
+      by_cases lt : x < start
+      · have := primeBelow_strict hp lt
+        omega
+      · omega
+    rw [Nat.pow_one]
+    omega
+  | @skip start idx x r w lo miss tail ih =>
+    rw [Nat.pow_succ,← Nat.mul_assoc,Nat.mul_comm (start * 2^r),← Nat.mul_assoc]
+    rw [Nat.two_mul]
+    omega
+
+theorem streaming_cost (i : Nat) :
+    let p := nthPrime i
+    WindowRun 2 i p p.log2 (2^(p.log2+1)-2) := by
+  obtain ⟨r,w,run⟩ := window_run 2 i (by decide)
+  change WindowRun 2 i (streamingPrime i) r w at run
+  rw [streaming_correct] at run
+  obtain ⟨eq,lt,le⟩ := window_work run
+  have hp := ((prime_iff _).mp (nthPrime_spec i).1).1
+  have nz : nthPrime i ≠ 0 := by omega
+  have lower : r ≤ (nthPrime i).log2 := (Nat.le_log2 nz).mpr (by omega)
+  have upper : (nthPrime i).log2 < r+1 := by
+    apply (Nat.log2_lt nz).mpr
+    rw [Nat.pow_succ]
+    omega
+  have same : r = (nthPrime i).log2 := by omega
+  subst r
+  have size : w = 2^((nthPrime i).log2+1)-2 := by
+    rw [Nat.pow_succ]
+    omega
+  rw [size] at run
+  exact run
+
 end Primes
