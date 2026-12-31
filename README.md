@@ -22,7 +22,7 @@ The middle column records checked results. The last column lists work remaining 
 |---|---|---|
 | Logic | Entailment of conjunctions reduces to one valuation | Which results extend to disjunction? |
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
-| Geometry | Exact reward table from a traversal that prunes incompatible selections | How many selections attain each best reward? |
+| Geometry | Exact multiplicities of optimal selections by size | How do cross-size ties affect the number of bonus winners? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
 | Primes | Certified rollback and exact suffix replay | Can we preserve both halves of a split log? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
@@ -759,9 +759,15 @@ The traversal `foldCompatible` starts with a valid prefix. Before including a ne
 
 The theorem `compatible_choices` preserves the fold over the feasible list for every update function and initial state. It therefore applies to order-sensitive updates, reward tables and counting. With four corners and a central disk, the sixteen subsets of the corners and the central singleton give exactly seventeen feasible leaves out of thirty-one candidates of size at most four. These are counts of completed selections, not elapsed times or total recursive calls.
 
+### Counting winners by size
+
+The function `countWinners` traverses the feasible selections once and returns five triples (size, best reward, number of winners). It keeps the input positions distinct. If two records encode the same rational point and both earn seven, either one can be a winning singleton. A third copy earning five contributes nothing to that count. Removing duplicates before counting would lose this information.
+
+A count of zero marks an impossible size. For four legal corners with reward zero, all subsets are winners in their size class and the counts are 1, 4, 6, 4, 1. The theorem `count_member` identifies each count with the length of the filtered list of maximizers. The theorem `count_projection` recovers the original reward table by trimming unused slots, forgetting counts and reversing the rows.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,515 nonblank lines and 1,307 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 12,609 nonblank lines and 1,317 theorem declarations including private lemmas.
 
 ```sh
 lake build
