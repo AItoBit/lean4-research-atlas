@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Prime exponents determine divisibility, gcd, lcm and integrality of rational roots | Which exponent patterns characterize perfect powers? |
+| Primes | Exact roots agree with the prime-exponent test and the exponent gcd gives the largest order | Can the largest order be recovered without factoring? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -59,9 +59,15 @@ For positive inputs the exponent of each prime in the gcd is the smaller of the 
 
 For every positive k, pow_dvd_reflect proves that a^k divides b^k exactly when a divides b, including zero cases. If a^k = n b^k with b positive, integral_root gives a natural t with a = bt and n = t^k. For positive fractions, reduce_fraction constructs a coprime representative and reduced_unique proves uniqueness.
 
+### Perfect powers by two methods
+
+For positive k, perfect_power_iff says that n is a kth power exactly when k divides each prime exponent. The sufficiency proof strips a kth power of a prime and recurses on a smaller quotient. The independent algorithm exactRoot bisects an interval until it brackets the floor root, then checks equality. The theorem root_algorithms_agree proves the two answers coincide.
+
+For n greater than one, maximalOrder_spec identifies the greatest admissible k as the gcd of the prime exponents. The resulting base cannot itself be a higher power by primitive_base. For 4096 the maximal order is 12, whereas the cube root is 16. Zero and one allow every positive order, so the computed gcd of the empty list is zero and does not represent a maximum. The root specifications exclude exponent zero.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 1,902 nonblank lines and 205 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,101 nonblank lines and 223 theorem declarations including private lemmas.
 
 ```sh
 lake build

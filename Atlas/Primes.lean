@@ -706,4 +706,230 @@ theorem reduce_fraction (ha : 0 < a) (hb : 0 < b) :
     _ = a/g * b := by rw [Nat.mul_assoc,Nat.mul_comm g,Nat.div_mul_cancel db]
 
 end Exponents
+section PerfectPowers
+
+variable {n k : Nat}
+
+def ExponentsDivisible (n k : Nat) : Prop :=
+  ∀ p, prime p = true → k ∣ multiplicity p n
+
+theorem strip_power {p : Nat} (hn : 0 < n) (hk : 0 < k)
+    (hp : prime p = true) (dv : p ∣ n) (all : ExponentsDivisible n k) :
+    p^k ∣ n ∧ 0 < n / p^k ∧ n / p^k < n ∧ ExponentsDivisible (n / p^k) k := by
+  have pos := (prime_dvd_iff hp hn).mp dv
+  have le := Nat.le_of_dvd pos (all p hp)
+  have divides := (power_dvd_iff hp hn k).mpr le
+  have lo := ((prime_iff p).mp hp).1
+  have large : 1 < p^k := by
+    have t := Nat.pow_le_pow_right (by omega : 0 < p) hk
+    rw [Nat.pow_one] at t
+    omega
+  have small := Nat.div_lt_self hn large
+  have qpos := Nat.div_pos (Nat.le_of_dvd hn divides) (by omega : 0 < p^k)
+  refine ⟨divides,qpos,small,?_⟩
+  intro q hq
+  have sum := all q hq
+  have eq := congrArg (multiplicity q) (Nat.div_mul_cancel divides)
+  rw [multiplicity_mul q qpos (by omega),multiplicity_pow q (by omega)] at eq
+  rw [← eq,Nat.add_comm] at sum
+  exact (Nat.dvd_add_iff_right (Nat.dvd_mul_right k _)).mpr sum
+
+theorem power_of_exponents {n : Nat} (hk : 0 < k) (hn : 0 < n) (all : ExponentsDivisible n k) :
+    ∃ r, r^k = n := by
+  by_cases one : n = 1
+  · exact ⟨1,by simp [one]⟩
+  obtain ⟨p,hp,dv⟩ := prime_divisor (by omega : 2 ≤ n)
+  obtain ⟨divides,pos,lt,rest⟩ := strip_power hn hk hp dv all
+  obtain ⟨r,eq⟩ := power_of_exponents hk pos rest
+  exact ⟨r*p,by rw [Nat.mul_pow,eq,Nat.div_mul_cancel divides]⟩
+termination_by n
+decreasing_by exact lt
+
+theorem perfect_power_iff (n : Nat) (hk : 0 < k) :
+    (∃ r : Nat, r^k = n) ↔ ExponentsDivisible n k := by
+  constructor
+  · rintro ⟨r,rfl⟩ p _
+    by_cases zero : r = 0
+    · rw [zero,Nat.zero_pow (by omega),zero_exponent]
+      exact Nat.dvd_zero _
+    · rw [multiplicity_pow p (by omega)]
+      exact Nat.dvd_mul_right _ _
+  · intro all
+    by_cases zero : n = 0
+    · exact ⟨0,by rw [Nat.zero_pow (by omega),zero]⟩
+    · exact power_of_exponents hk (by omega) all
+
+def powerCheck (n k : Nat) : Bool :=
+  (factors n).all (fun p => decide (k ∣ multiplicity p n))
+
+theorem check_exponents (n k : Nat) :
+    powerCheck n k = true ↔ ExponentsDivisible n k := by
+  simp only [powerCheck,List.all_eq_true,decide_eq_true_eq]
+  constructor
+  · intro pass p _
+    by_cases mem : p ∈ factors n
+    · exact pass p mem
+    · unfold multiplicity
+      rw [List.count_eq_zero.mpr mem]
+      exact Nat.dvd_zero _
+  · intro all p mem
+    by_cases zero : n = 0
+    · subst n
+      rw [zero_exponent]
+      exact Nat.dvd_zero _
+    · exact all p ((factorization n (by omega)).2.1 p mem)
+
+theorem powerCheck_correct (n : Nat) (hk : 0 < k) :
+    powerCheck n k = true ↔ ∃ r : Nat, r^k = n :=
+  (check_exponents n k).trans (perfect_power_iff n hk).symm
+
+def bisect (n k lo hi : Nat) : Nat :=
+  if h : lo+1 < hi then
+    let mid := (lo+hi)/2
+    if mid^k ≤ n then bisect n k mid hi else bisect n k lo mid
+  else lo
+termination_by hi-lo
+decreasing_by all_goals omega
+
+theorem bisect_spec (n k lo hi : Nat) (left : lo^k ≤ n) (right : n < hi^k)
+    (lt : lo < hi) :
+    (bisect n k lo hi)^k ≤ n ∧ n < (bisect n k lo hi + 1)^k := by
+  rw [bisect]
+  by_cases room : lo+1 < hi
+  · rw [dif_pos room]
+    dsimp only
+    by_cases lower : ((lo+hi)/2)^k ≤ n
+    · rw [if_pos lower]
+      exact bisect_spec n k _ hi lower right (by omega)
+    · rw [if_neg lower]
+      exact bisect_spec n k lo ((lo+hi)/2) left (by omega) (by omega)
+  · rw [dif_neg room,show lo+1 = hi by omega]
+    exact ⟨left,right⟩
+termination_by hi-lo
+decreasing_by all_goals omega
+
+def floorRoot (n k : Nat) : Nat := bisect n k 0 (n+1)
+
+theorem floorRoot_spec (n : Nat) (hk : 0 < k) :
+    (floorRoot n k)^k ≤ n ∧ n < (floorRoot n k + 1)^k := by
+  apply bisect_spec
+  · rw [Nat.zero_pow (by omega)]
+    omega
+  · have le := Nat.pow_le_pow_right (by omega : 0 < n+1) hk
+    rw [Nat.pow_one] at le
+    omega
+  · omega
+
+theorem floorRoot_le_iff (n r : Nat) (hk : 0 < k) :
+    r ≤ floorRoot n k ↔ r^k ≤ n := by
+  obtain ⟨low,high⟩ := floorRoot_spec n hk
+  constructor
+  · intro le
+    exact Nat.le_trans (Nat.pow_le_pow_left le _) low
+  · intro ok
+    by_cases h : r ≤ floorRoot n k
+    · exact h
+    · have le := Nat.pow_le_pow_left (by omega : floorRoot n k + 1 ≤ r) k
+      omega
+
+theorem floorRoot_mono {m : Nat} (le : m ≤ n) (hk : 0 < k) :
+    floorRoot m k ≤ floorRoot n k :=
+  (floorRoot_le_iff n _ hk).mpr (Nat.le_trans (floorRoot_spec m hk).1 le)
+
+theorem floorRoot_pow (r : Nat) (hk : 0 < k) : floorRoot (r^k) k = r := by
+  have lower := (floorRoot_le_iff (r^k) r hk).mpr (Nat.le_refl _)
+  have upper := (floorRoot_spec (r^k) hk).1
+  by_cases lt : r < floorRoot (r^k) k
+  · have bad := Nat.pow_lt_pow_left lt (by omega : k ≠ 0)
+    omega
+  · omega
+
+def exactRoot (n k : Nat) : Option Nat :=
+  let r := floorRoot n k
+  if r^k = n then some r else none
+
+theorem exactRoot_some (n r : Nat) (hk : 0 < k) :
+    exactRoot n k = some r ↔ r^k = n := by
+  constructor
+  · unfold exactRoot
+    dsimp only
+    split
+    next eq =>
+      intro h
+      injection h with same
+      exact same ▸ eq
+    next => intro h; contradiction
+  · intro eq
+    subst n
+    simp [exactRoot,floorRoot_pow r hk]
+
+theorem exactRoot_none (n : Nat) (hk : 0 < k) :
+    exactRoot n k = none ↔ ¬ ∃ r : Nat, r^k = n := by
+  constructor
+  · rintro h ⟨r,eq⟩
+    have pass := (exactRoot_some n r hk).mpr eq
+    rw [h] at pass
+    contradiction
+  · intro absent
+    cases h : exactRoot n k with
+    | none => rfl
+    | some r => exact False.elim (absent ⟨r,(exactRoot_some n r hk).mp h⟩)
+
+theorem root_algorithms_agree (n : Nat) (hk : 0 < k) :
+    (exactRoot n k).isSome = powerCheck n k := by
+  apply Bool.eq_iff_iff.mpr
+  rw [powerCheck_correct n hk,Option.isSome_iff_exists]
+  exact exists_congr (fun r => exactRoot_some n r hk)
+
+def commonExponent (n : Nat) : List Nat → Nat
+  | [] => 0
+  | p :: ps => Nat.gcd (multiplicity p n) (commonExponent n ps)
+
+def maximalOrder (n : Nat) := commonExponent n (factors n)
+
+theorem commonExponent_spec (n k : Nat) (xs : List Nat) :
+    k ∣ commonExponent n xs ↔ ∀ p ∈ xs, k ∣ multiplicity p n := by
+  induction xs with
+  | nil => simp [commonExponent]
+  | cons p ps ih =>
+    rw [commonExponent,List.forall_mem_cons,← ih]
+    exact ⟨fun h => ⟨Nat.dvd_trans h (Nat.gcd_dvd_left _ _),
+      Nat.dvd_trans h (Nat.gcd_dvd_right _ _)⟩,fun h => Nat.dvd_gcd h.1 h.2⟩
+
+theorem order_iff (n : Nat) (hk : 0 < k) :
+    k ∣ maximalOrder n ↔ ∃ r : Nat, r^k = n := by
+  rw [← powerCheck_correct n hk,maximalOrder,commonExponent_spec]
+  simp only [powerCheck,List.all_eq_true,decide_eq_true_eq]
+
+theorem maximalOrder_pos (hn : 1 < n) : 0 < maximalOrder n := by
+  unfold maximalOrder
+  cases h : factors n with
+  | nil =>
+    have eq := (factorization n (by omega)).1
+    rw [h,product] at eq
+    omega
+  | cons p ps =>
+    rw [commonExponent]
+    apply Nat.gcd_pos_of_pos_left
+    unfold multiplicity
+    rw [List.count_pos_iff,h]
+    exact List.mem_cons_self
+
+theorem maximalOrder_spec (hn : 1 < n) :
+    (∃ r : Nat, r^(maximalOrder n) = n) ∧
+    ∀ j : Nat, 0 < j → (∃ r : Nat, r^j = n) → j ≤ maximalOrder n := by
+  have pos := maximalOrder_pos hn
+  exact ⟨(order_iff n pos).mp (Nat.dvd_refl _),
+    fun j hj ex => Nat.le_of_dvd pos ((order_iff n hj).mpr ex)⟩
+
+theorem primitive_base (hn : 1 < n) {r : Nat} (eq : r^(maximalOrder n) = n)
+    {j t : Nat} (hj : 0 < j) (power : t^j = r) : j = 1 := by
+  have pos := maximalOrder_pos hn
+  have productPower : t^(j * maximalOrder n) = n := by rw [Nat.pow_mul,power,eq]
+  have bound := (maximalOrder_spec hn).2 _ (Nat.mul_pos hj pos) ⟨t,productPower⟩
+  have le := Nat.le_of_mul_le_mul_right
+    (show j * maximalOrder n ≤ 1 * maximalOrder n by simpa using bound) pos
+  omega
+
+end PerfectPowers
 end Primes
