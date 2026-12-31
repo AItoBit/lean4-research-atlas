@@ -9843,4 +9843,117 @@ theorem final_cancellation :
     reducedDen [1,1,3] = 2 ∧ exactMean [1,1,3] = (6,1) ∧
     exactMean [2,1,1] = (14,3) ∧ exactMean [] = (0,1) := by decide
 
+def replicateProfile (k : Nat) (ns : List Nat) := ns.map (fun n => k*n)
+
+theorem replicate_positive (k : Nat) (hk : 0 < k) (ns : List Nat)
+    (pos : ∀ n ∈ ns, 0 < n) : ∀ n ∈ replicateProfile k ns, 0 < n := by
+  intro n hn
+  obtain ⟨m,hm,rfl⟩ := List.mem_map.mp hn
+  exact Nat.mul_pos hk (pos m hm)
+
+theorem replicate_mass (k : Nat) (ns : List Nat) :
+    frequencyMass (replicateProfile k ns) = k * frequencyMass ns := by
+  unfold replicateProfile frequencyMass
+  rw [weight_map]
+  exact scale_total ns id k
+
+theorem replicate_joint (k f m n : Nat) (hk : 0 < k) :
+    jointCharge f (k*m) (k*n) = k * jointCharge f m n := by
+  have ratio (a b : Nat) : f * (k*a) / (k*a+k*b) = f*a / (a+b) := by
+    rw [Nat.mul_left_comm f k,← Nat.mul_add,Nat.mul_div_mul_left _ _ hk]
+  unfold jointCharge
+  rw [ratio,ratio,Nat.mul_add,Nat.mul_assoc k n,Nat.mul_assoc k m]
+
+theorem replicate_load (k f : Nat) (hk : 0 < k) (ns : List Nat) :
+    profileMass f (replicateProfile k ns) = k * profileMass f ns := by
+  unfold replicateProfile
+  induction ns with
+  | nil => simp [profileMass]
+  | cons m ns ih =>
+    have row : totalWeight (ns.map (fun n => k*n)) (jointCharge f (k*m)) =
+        k * totalWeight ns (jointCharge f m) := by
+      rw [weight_map,← scale_total]
+      exact weight_congr ns (fun n _ => replicate_joint k f m n hk)
+    rw [List.map_cons,profileMass,profileMass,row,ih,Nat.mul_add k,Nat.mul_add k,
+      Nat.mul_left_comm f k]
+
+theorem opening_bound (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) (f : Nat) :
+    f * ns.length ≤ profileMass f ns := by
+  induction ns with
+  | nil => simp [profileMass]
+  | cons m ns ih =>
+    have tail := ih (fun n hn => pos n (List.mem_cons_of_mem _ hn))
+    have head : f ≤ f*m := Nat.le_mul_of_pos_right f (pos m (by simp))
+    rw [List.length_cons,Nat.mul_succ,profileMass]
+    omega
+
+theorem denominator_test (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) (t : Nat) :
+    (exactMean ns).2 ∣ t ↔ orderFactorial (frequencyMass ns) ∣ t * frequencyTotal ns := by
+  constructor
+  · rintro ⟨k,hk⟩
+    have e := (mean_representation ns pos ((exactMean ns).1*k) t).mpr ⟨k,rfl,hk⟩
+    exact ⟨_,by rw [Nat.mul_comm t,← e,Nat.mul_comm]⟩
+  · rintro ⟨p,hp⟩
+    have e : p * orderFactorial (frequencyMass ns) = frequencyTotal ns * t := by
+      rw [Nat.mul_comm p,← hp,Nat.mul_comm]
+    obtain ⟨k,_,eq⟩ := (mean_representation ns pos p t).mp e
+    exact ⟨k,eq⟩
+
+theorem load_denominator (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) (t : Nat) :
+    (exactMean ns).2 ∣ t ↔ orderFactorial (frequencyMass ns) ∣
+      t * profileMass (orderFactorial (frequencyMass ns)) ns := by
+  rw [denominator_test ns pos]
+  let f := orderFactorial (frequencyMass ns)
+  have e : profileMass f ns = frequencyTotal ns + f * ns.length :=
+    (Nat.sub_add_cancel (opening_bound ns pos f)).symm
+  change f ∣ t * frequencyTotal ns ↔ f ∣ t * profileMass f ns
+  rw [e,Nat.mul_add,Nat.mul_left_comm t f]
+  exact (Nat.dvd_add_iff_left (Nat.dvd_mul_right f (t * ns.length))).symm
+
+theorem load_denominator_at (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n)
+    (t d : Nat) (hd : 0 < d) (dvd : profileDen ns ∣ d) :
+    (exactMean ns).2 ∣ t ↔ d ∣ t * profileMass d ns := by
+  let f := orderFactorial (frequencyMass ns)
+  have hf : 0 < f := factorial_positive _
+  have eq : d * profileMass f ns = f * profileMass d ns := by
+    rw [← scaled_profile ns d f (profileDen_divides ns pos _ (Nat.le_refl _)),
+      Nat.mul_comm d f,scaled_profile ns f d dvd]
+  rw [load_denominator ns pos]
+  change f ∣ t * profileMass f ns ↔ d ∣ t * profileMass d ns
+  constructor
+  · rintro ⟨k,hk⟩
+    refine ⟨k,Nat.eq_of_mul_eq_mul_left hf ?_⟩
+    rw [Nat.mul_left_comm f t,← eq,Nat.mul_left_comm t d,hk,Nat.mul_left_comm d f]
+  · rintro ⟨k,hk⟩
+    refine ⟨k,Nat.eq_of_mul_eq_mul_left hd ?_⟩
+    rw [Nat.mul_left_comm d t,eq,Nat.mul_left_comm t f,hk,Nat.mul_left_comm f d]
+
+theorem replicate_denominator (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n)
+    (k : Nat) (hk : 0 < k) (t : Nat) :
+    (exactMean (replicateProfile k ns)).2 ∣ t ↔ (exactMean ns).2 ∣ t*k := by
+  let ms := replicateProfile k ns
+  have bound : frequencyMass ns ≤ frequencyMass ms := by
+    rw [show ms = replicateProfile k ns from rfl,replicate_mass]
+    exact Nat.le_mul_of_pos_left _ hk
+  rw [load_denominator _ (replicate_positive k hk ns pos),
+    load_denominator_at ns pos (t*k) _ (factorial_positive _) (profileDen_divides ns pos _ bound),
+    replicate_load k _ hk,Nat.mul_assoc t k]
+
+theorem replicate_integral (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n)
+    (k : Nat) (hk : 0 < k) :
+    (exactMean (replicateProfile k ns)).2 = 1 ↔ (exactMean ns).2 ∣ k := by
+  simpa using replicate_denominator ns pos k hk 1
+
+theorem least_integral_multiplier (ns : List Nat) (pos : ∀ n ∈ ns, 0 < n) :
+    let q := (exactMean ns).2
+    0 < q ∧ (exactMean (replicateProfile q ns)).2 = 1 ∧
+      ∀ k, 0 < k → (exactMean (replicateProfile k ns)).2 = 1 → q ≤ k := by
+  have h : 0 < (exactMean ns).2 := lowest_positive _ _ (reduced_fraction ns pos).1
+  exact ⟨h,(replicate_integral ns pos _ h).mpr (Nat.dvd_refl _),
+    fun k hk e => Nat.le_of_dvd hk ((replicate_integral ns pos k hk).mp e)⟩
+
+theorem replicate_example :
+    exactMean [2,1,1] = (14,3) ∧ exactMean (replicateProfile 2 [2,1,1]) = (37,3) ∧
+    exactMean (replicateProfile 3 [2,1,1]) = (20,1) := by decide
+
 end Packing
