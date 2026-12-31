@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Shared indexed tables and certificate stability under extension | Can verification locate the first failing row and candidate? |
+| Primes | A diagnostic identifies the first failing row and position | Can an unchanged verified prefix be reused after a correction? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -183,9 +183,15 @@ The sharedFilter interface returns a complete ordered list of results only when 
 
 Appending entries preserves existing drop indices. Theorem claims_extension characterizes when a previously accepted row stays valid. Every survivor must also pass the added divisors. A sufficient condition for an entire batch is that each new divisor has square above every candidate. For example, a keep claim for 9 passes against [2] but fails against [2,3]. Acceptance is relative to the table supplied.
 
+### First failure diagnostics
+
+The function diagnoseBatch reports the first error as a zero-based row, a zero-based position and a fault type. Missing means that a candidate has no claim. Extra means there is a claim beyond the candidate list. Invalid means the supplied claim fails its check. For an extra claim, the position equals the candidate count.
+
+Theorem batch_first proves that the reported fault exists, earlier positions in that row have no fault and every earlier row passes. Theorem batch_failure gives equivalence with rejection by sharedFilter. The diagnostic stops at the first fault and makes no claim about later entries.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 4,836 nonblank lines and 493 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,011 nonblank lines and 501 theorem declarations including private lemmas.
 
 ```sh
 lake build

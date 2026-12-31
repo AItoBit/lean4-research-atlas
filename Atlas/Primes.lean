@@ -4055,4 +4055,191 @@ theorem invalidated_keep :
     indexedFilter #[2] [9] [.keep] = some [9] ∧
     indexedFilter #[2,3] [9] [.keep] = none := by decide
 
+inductive ClaimFault where
+  | missing
+  | extra
+  | invalid
+  deriving DecidableEq, Repr
+
+def faultAt (table : Array Nat) (xs : List Nat) (cs : List IndexClaim) (i : Nat) :
+    Option ClaimFault :=
+  match xs[i]?, cs[i]? with
+  | none, none => none
+  | some _, none => some .missing
+  | none, some _ => some .extra
+  | some x, some c => if checkIndex table x c then none else some .invalid
+
+def diagnoseRow (table : Array Nat) : List Nat → List IndexClaim → Option (Nat × ClaimFault)
+  | [], [] => none
+  | _ :: _, [] => some (0,.missing)
+  | [], _ :: _ => some (0,.extra)
+  | x :: xs, c :: cs =>
+    if checkIndex table x c then
+      (diagnoseRow table xs cs).map (fun e => (e.1+1,e.2))
+    else some (0,.invalid)
+
+theorem row_clean (table : Array Nat) (xs : List Nat) (cs : List IndexClaim) :
+    diagnoseRow table xs cs = none ↔ checkClaims table xs cs = true := by
+  induction xs generalizing cs with
+  | nil => cases cs <;> simp [diagnoseRow,checkClaims]
+  | cons x xs ih =>
+    cases cs with
+    | nil => simp [diagnoseRow,checkClaims]
+    | cons c cs =>
+      cases h : checkIndex table x c <;> simp [diagnoseRow,checkClaims,h,ih]
+
+theorem row_first {table : Array Nat} {xs : List Nat} {cs : List IndexClaim}
+    {i : Nat} {f : ClaimFault} (hit : diagnoseRow table xs cs = some (i,f)) :
+    faultAt table xs cs i = some f ∧ ∀ j < i, faultAt table xs cs j = none := by
+  induction xs generalizing cs i f with
+  | nil =>
+    cases cs with
+    | nil => contradiction
+    | cons c cs =>
+      simp [diagnoseRow] at hit
+      obtain ⟨rfl,rfl⟩ := hit
+      exact ⟨rfl,by omega⟩
+  | cons x xs ih =>
+    cases cs with
+    | nil =>
+      simp [diagnoseRow] at hit
+      obtain ⟨rfl,rfl⟩ := hit
+      exact ⟨rfl,by omega⟩
+    | cons c cs =>
+      rw [diagnoseRow] at hit
+      split at hit
+      next pass =>
+        cases h : diagnoseRow table xs cs with
+        | none => simp [h] at hit
+        | some e =>
+          obtain ⟨k,g⟩ := e
+          simp [h] at hit
+          obtain ⟨rfl,rfl⟩ := hit
+          obtain ⟨atK,prior⟩ := ih h
+          refine ⟨atK,?_⟩
+          intro j lt
+          cases j with
+          | zero => simp [faultAt,pass]
+          | succ t => exact prior t (by omega)
+      next bad =>
+        simp at hit
+        obtain ⟨rfl,rfl⟩ := hit
+        exact ⟨by simp [faultAt,bad],by omega⟩
+
+theorem clean_positions {table : Array Nat} {xs : List Nat} {cs : List IndexClaim}
+    (pass : checkClaims table xs cs = true) (i : Nat) :
+    faultAt table xs cs i = none := by
+  induction xs generalizing cs i with
+  | nil =>
+    cases cs with
+    | nil => simp [faultAt]
+    | cons => contradiction
+  | cons x xs ih =>
+    cases cs with
+    | nil => contradiction
+    | cons c cs =>
+      rw [checkClaims,Bool.and_eq_true] at pass
+      cases i with
+      | zero => simp [faultAt,pass.1]
+      | succ j => exact ih pass.2 j
+
+theorem row_first_iff (table : Array Nat) (xs : List Nat) (cs : List IndexClaim)
+    (i : Nat) (f : ClaimFault) :
+    diagnoseRow table xs cs = some (i,f) ↔
+      faultAt table xs cs i = some f ∧ ∀ j < i, faultAt table xs cs j = none := by
+  refine ⟨row_first,?_⟩
+  rintro ⟨bad,prior⟩
+  cases h : diagnoseRow table xs cs with
+  | none =>
+    rw [clean_positions ((row_clean _ _ _).mp h) i] at bad
+    contradiction
+  | some e =>
+    obtain ⟨k,g⟩ := e
+    obtain ⟨atK,early⟩ := row_first h
+    rcases Nat.lt_trichotomy k i with lt | eq | gt
+    · rw [prior k lt] at atK
+      contradiction
+    · subst k
+      rw [bad] at atK
+      rw [Option.some.inj atK]
+    · rw [early i gt] at bad
+      contradiction
+
+def diagnoseBatch (table : Array Nat) : List ClaimRow → Option (Nat × Nat × ClaimFault)
+  | [] => none
+  | row :: rest =>
+    match diagnoseRow table row.candidates row.claims with
+    | some e => some (0,e)
+    | none => (diagnoseBatch table rest).map (fun e => (e.1+1,e.2))
+
+theorem batch_clean (table : Array Nat) (rows : List ClaimRow) :
+    diagnoseBatch table rows = none ↔ RowsValid table rows := by
+  induction rows with
+  | nil => simp [diagnoseBatch,RowsValid]
+  | cons row rest ih =>
+    rw [diagnoseBatch]
+    cases h : diagnoseRow table row.candidates row.claims with
+    | none =>
+      have valid := (row_clean _ _ _).mp h
+      unfold RowsValid at *
+      simp [ih,valid]
+    | some e =>
+      have bad : checkClaims table row.candidates row.claims ≠ true := by
+        intro valid
+        rw [(row_clean _ _ _).mpr valid] at h
+        contradiction
+      simp [RowsValid,bad]
+
+theorem batch_first {table : Array Nat} {rows : List ClaimRow} {r i : Nat}
+    {f : ClaimFault} (hit : diagnoseBatch table rows = some (r,i,f)) :
+    (∃ row, rows[r]? = some row ∧ faultAt table row.candidates row.claims i = some f ∧
+      ∀ j < i, faultAt table row.candidates row.claims j = none) ∧
+    ∀ k < r, ∀ prev, rows[k]? = some prev →
+      checkClaims table prev.candidates prev.claims = true := by
+  induction rows generalizing r with
+  | nil => contradiction
+  | cons row rest ih =>
+    rw [diagnoseBatch] at hit
+    cases h : diagnoseRow table row.candidates row.claims with
+    | some e =>
+      simp [h] at hit
+      obtain ⟨rfl,rfl⟩ := hit
+      exact ⟨⟨row,rfl,row_first h⟩,by omega⟩
+    | none =>
+      cases t : diagnoseBatch table rest with
+      | none => simp [h,t] at hit
+      | some e =>
+        obtain ⟨k,j,g⟩ := e
+        simp [h,t] at hit
+        obtain ⟨rfl,rfl,rfl⟩ := hit
+        obtain ⟨bad,earlier⟩ := ih t
+        refine ⟨bad,?_⟩
+        intro idx lt prev mem
+        cases idx with
+        | zero =>
+          simp at mem
+          subst prev
+          exact (row_clean _ _ _).mp h
+        | succ a => exact earlier a (by omega) prev mem
+
+theorem batch_failure (table : Array Nat) (rows : List ClaimRow) :
+    (diagnoseBatch table rows).isSome = true ↔ sharedFilter table rows = none := by
+  cases h : diagnoseBatch table rows with
+  | none =>
+    have pass := (batch_clean _ _).mp h
+    have result := (shared_spec table rows _).mpr ⟨pass,rfl⟩
+    rw [result]
+    simp
+  | some e =>
+    cases eq : sharedFilter table rows with
+    | none => simp
+    | some out =>
+      have pass := ((shared_spec _ _ _).mp eq).1
+      rw [(batch_clean _ _).mpr pass] at h
+      contradiction
+
+theorem certified_clean (ps : List Nat) (rows : List (List Nat)) :
+    diagnoseBatch ps.toArray (certifyRows ps rows) = none :=
+  (batch_clean _ _).mpr (((shared_spec _ _ _).mp (shared_complete ps rows)).1)
+
 end Primes
