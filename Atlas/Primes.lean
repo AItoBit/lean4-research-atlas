@@ -4376,4 +4376,166 @@ theorem saved_repair {table : Array Nat} {oldRows newRows : List ClaimRow}
     continueWith (saveProgress table oldRows) (newRows.drop r) = sharedFilter table newRows := by
   rw [continueWith_spec,saved_failed hit,← same,List.take_append_drop]
 
+section PartialRows
+
+variable {table : Array Nat} {xs : List Nat} {cs : List IndexClaim}
+  {i : Nat} {f : ClaimFault}
+
+theorem verified_part (hit : diagnoseRow table xs cs = some (i,f)) :
+    checkClaims table (xs.take i) (cs.take i) = true ∧ (xs.take i).length = i := by
+  induction xs generalizing cs i with
+  | nil =>
+    cases cs with
+    | nil => contradiction
+    | cons c cs =>
+      simp [diagnoseRow] at hit
+      simp [← hit.1,checkClaims]
+  | cons x xs ih =>
+    cases cs with
+    | nil =>
+      simp [diagnoseRow] at hit
+      simp [← hit.1,checkClaims]
+    | cons c cs =>
+      rw [diagnoseRow] at hit
+      split at hit
+      next pass =>
+        cases h : diagnoseRow table xs cs with
+        | none => simp [h] at hit
+        | some e =>
+          obtain ⟨j,g⟩ := e
+          simp [h] at hit
+          obtain ⟨rfl,rfl⟩ := hit
+          obtain ⟨ok,len⟩ := ih h
+          simp [checkClaims,pass,ok,len]
+      next bad =>
+        simp at hit
+        simp [← hit.1,checkClaims]
+
+theorem check_after_prefix (ok : checkClaims table xs cs = true)
+    (ys : List Nat) (ds : List IndexClaim) :
+    checkClaims table (xs ++ ys) (cs ++ ds) = checkClaims table ys ds := by
+  induction xs generalizing cs with
+  | nil => cases cs with
+    | nil => rfl
+    | cons => contradiction
+  | cons x xs ih =>
+    cases cs with
+    | nil => contradiction
+    | cons c cs =>
+      rw [checkClaims,Bool.and_eq_true] at ok
+      rw [List.cons_append,List.cons_append,checkClaims,ok.1,Bool.true_and,ih ok.2]
+
+def shiftPosition (offset : Nat) (e : Nat × ClaimFault) := (offset+e.1,e.2)
+
+theorem diagnose_after_prefix (ok : checkClaims table xs cs = true)
+    (ys : List Nat) (ds : List IndexClaim) :
+    diagnoseRow table (xs ++ ys) (cs ++ ds) =
+      (diagnoseRow table ys ds).map (shiftPosition xs.length) := by
+  induction xs generalizing cs with
+  | nil =>
+    cases cs with
+    | nil => cases h : diagnoseRow table ys ds <;> simp [h,shiftPosition]
+    | cons => contradiction
+  | cons x xs ih =>
+    cases cs with
+    | nil => contradiction
+    | cons c cs =>
+      rw [checkClaims,Bool.and_eq_true] at ok
+      rw [List.cons_append,List.cons_append,diagnoseRow,if_pos ok.1,ih ok.2]
+      cases h : diagnoseRow table ys ds <;>
+        simp [shiftPosition,Nat.add_assoc,Nat.add_comm,Nat.add_left_comm]
+
+structure RowCheckpoint (table : Array Nat) where
+  inputs : List Nat
+  claims : List IndexClaim
+  output : List Nat
+  certified : indexedFilter table inputs claims = some output
+
+def checkpointOfValid (ok : checkClaims table xs cs = true) : RowCheckpoint table :=
+  ⟨xs,cs,applyMask (cs.map keepBit) xs,by rw [indexedFilter,if_pos ok]⟩
+
+def saveRow (table : Array Nat) (xs : List Nat) (cs : List IndexClaim) : RowCheckpoint table :=
+  match h : diagnoseRow table xs cs with
+  | none => checkpointOfValid ((row_clean _ _ _).mp h)
+  | some (_,_) => checkpointOfValid (verified_part h).1
+
+def resumeRow (state : RowCheckpoint table) (ys : List Nat) (ds : List IndexClaim) :=
+  (indexedFilter table ys ds).map (fun zs => state.output ++ zs)
+
+theorem resumeRow_eq (state : RowCheckpoint table) (ys : List Nat) (ds : List IndexClaim) :
+    resumeRow state ys ds =
+      indexedFilter table (state.inputs ++ ys) (state.claims ++ ds) := by
+  obtain ⟨ok,out⟩ := (indexed_spec _ _ _ _).mp state.certified
+  unfold resumeRow
+  cases h : indexedFilter table ys ds with
+  | none =>
+    have bad : checkClaims table ys ds ≠ true := by
+      intro pass
+      rw [indexedFilter,if_pos pass] at h
+      contradiction
+    rw [indexedFilter,check_after_prefix ok,if_neg bad]
+    rfl
+  | some zs =>
+    obtain ⟨pass,eq⟩ := (indexed_spec _ _ _ _).mp h
+    apply Eq.symm
+    apply (indexed_spec _ _ _ _).mpr
+    rw [check_after_prefix ok,eq,out]
+    simp only [pass,markBlock_filter,List.filter_append,and_self]
+
+theorem saveRow_failed (hit : diagnoseRow table xs cs = some (i,f)) :
+    (saveRow table xs cs).inputs = xs.take i ∧
+    (saveRow table xs cs).claims = cs.take i := by
+  unfold saveRow
+  split
+  next h => rw [hit] at h; contradiction
+  next j g h =>
+    rw [hit] at h
+    obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj h)
+    exact ⟨rfl,rfl⟩
+
+theorem repaired_row (hit : diagnoseRow table xs cs = some (i,f))
+    {ys : List Nat} {ds : List IndexClaim}
+    (values : ys.take i = xs.take i) (claims : ds.take i = cs.take i) :
+    resumeRow (saveRow table xs cs) (ys.drop i) (ds.drop i) = indexedFilter table ys ds := by
+  obtain ⟨a,b⟩ := saveRow_failed hit
+  rw [resumeRow_eq,a,b,← values,← claims,List.take_append_drop,List.take_append_drop]
+
+theorem repaired_position (hit : diagnoseRow table xs cs = some (i,f))
+    {ys : List Nat} {ds : List IndexClaim}
+    (values : ys.take i = xs.take i) (claims : ds.take i = cs.take i) :
+    diagnoseRow table ys ds =
+      (diagnoseRow table (ys.drop i) (ds.drop i)).map (shiftPosition i) := by
+  obtain ⟨ok,len⟩ := verified_part hit
+  have eq := diagnose_after_prefix ok (ys.drop i) (ds.drop i)
+  rw [len,← values,← claims,List.take_append_drop,List.take_append_drop] at eq
+  exact eq
+
+def resumePartialBatch {prior : List ClaimRow} (saved : Checkpoint table prior)
+    (state : RowCheckpoint table) (ys : List Nat) (ds : List IndexClaim)
+    (rest : List ClaimRow) : Option (List (List Nat)) := do
+  let row ← resumeRow state ys ds
+  let tail ← sharedFilter table rest
+  return saved.output ++ (row :: tail)
+
+theorem resumePartialBatch_eq {prior : List ClaimRow} (saved : Checkpoint table prior)
+    (state : RowCheckpoint table) (ys : List Nat) (ds : List IndexClaim)
+    (rest : List ClaimRow) :
+    resumePartialBatch saved state ys ds rest =
+      sharedFilter table (prior ++ ⟨state.inputs ++ ys,state.claims ++ ds⟩ :: rest) := by
+  rw [← resumeBatch_eq saved,resumePartialBatch,resumeRow_eq,resumeBatch]
+  unfold sharedFilter
+  rw [List.mapM_cons]
+  cases indexedFilter table (state.inputs ++ ys) (state.claims ++ ds) <;>
+    cases rest.mapM (fun row => indexedFilter table row.candidates row.claims) <;> rfl
+
+theorem repair_inside_batch {prior : List ClaimRow} (saved : Checkpoint table prior)
+    (hit : diagnoseRow table xs cs = some (i,f))
+    {ys : List Nat} {ds : List IndexClaim} (values : ys.take i = xs.take i)
+    (claims : ds.take i = cs.take i) (rest : List ClaimRow) :
+    resumePartialBatch saved (saveRow table xs cs) (ys.drop i) (ds.drop i) rest =
+      sharedFilter table (prior ++ ⟨ys,ds⟩ :: rest) := by
+  obtain ⟨a,b⟩ := saveRow_failed hit
+  rw [resumePartialBatch_eq,a,b,← values,← claims,List.take_append_drop,List.take_append_drop]
+
+end PartialRows
 end Primes

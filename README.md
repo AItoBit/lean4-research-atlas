@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Verified row checkpoints preserve corrected outputs and diagnostics | Can the valid prefix of a failing row also be reused? |
+| Primes | Partial row repair preserves outputs and error positions | Can successive repairs reuse a growing checkpoint? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -195,9 +195,15 @@ The executable saveProgress diagnoses the batch and saves the complete rows befo
 
 Theorem saved_repair proves equivalence to a complete check of the corrected batch when the earlier rows are unchanged. Theorem corrected_diagnostic offsets any later error by the saved row count. The failing row itself is checked again. This is an in-memory implementation and does not persist the checkpoint across processes.
 
+### Repairing a partial row
+
+Given an error at zero-based position i, saveRow retains the first i verified candidates, their claims and their filtered output. Theorem repaired_row proves equality with full verification when the candidate and claim prefixes are unchanged and the same divisor table is used. The caller supplies the new suffix. The interface does not compare the old and new prefixes automatically.
+
+Theorem repaired_position restores the absolute position of the next diagnostic. Theorem repair_inside_batch combines the partial row with saved complete rows and a replacement tail. Missing, extra and invalid claims all use the same restart rule.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,126 nonblank lines and 512 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 5,271 nonblank lines and 521 theorem declarations including private lemmas.
 
 ```sh
 lake build
