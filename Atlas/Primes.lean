@@ -329,4 +329,215 @@ theorem arbitrarily_large (n : Nat) : ∃ p, n < p ∧ prime p = true := by
       ⟨List.mem_range.mpr (by omega),decide_eq_true (by omega)⟩))
   · omega
 
+def AllPrime (xs : List Nat) : Prop := ∀ p ∈ xs, prime p = true
+
+theorem divisor_cases {p d : Nat} (hp : prime p = true) (dv : d ∣ p) :
+    d = 1 ∨ d = p := by
+  have lo := ((prime_iff p).mp hp).1
+  have le := Nat.le_of_dvd (by omega : 0 < p) dv
+  have pos := Nat.pos_of_dvd_of_pos dv (by omega : 0 < p)
+  by_cases small : d < 2
+  · exact Or.inl (by omega)
+  · by_cases lt : d < p
+    · exact False.elim (noDivisor hp (by omega) lt (Nat.mod_eq_zero_of_dvd dv))
+    · exact Or.inr (by omega)
+
+theorem euclid_lemma {p a b : Nat} (hp : prime p = true) (dv : p ∣ a*b) :
+    p ∣ a ∨ p ∣ b := by
+  rcases divisor_cases hp (Nat.gcd_dvd_left p a) with cop | same
+  · have h := Nat.dvd_gcd (Nat.dvd_mul_right p b) dv
+    rw [Nat.gcd_mul_right,cop,Nat.one_mul] at h
+    exact Or.inr h
+  · have h := Nat.gcd_dvd_right p a
+    rw [same] at h
+    exact Or.inl h
+
+theorem prime_not_one {p : Nat} (hp : prime p = true) : ¬ p ∣ 1 := by
+  intro dv
+  have h := Nat.le_of_dvd (by decide : 0 < 1) dv
+  have lo := ((prime_iff p).mp hp).1
+  omega
+
+theorem prime_mem_iff {p : Nat} {xs : List Nat} (hp : prime p = true)
+    (pr : AllPrime xs) : p ∈ xs ↔ p ∣ product xs := by
+  refine ⟨member_dvd,?_⟩
+  induction xs with
+  | nil => exact fun h => False.elim (prime_not_one hp h)
+  | cons q qs ih =>
+    rw [product]
+    intro dv
+    rcases euclid_lemma hp dv with divides | tail
+    · have lo := ((prime_iff p).mp hp).1
+      have eq := (divisor_cases (pr q List.mem_cons_self) divides).resolve_left (by omega)
+      exact List.mem_cons.mpr (Or.inl eq)
+    · exact List.mem_cons_of_mem _ (ih (fun r hr => pr r (List.mem_cons_of_mem _ hr)) tail)
+
+theorem product_perm {xs ys : List Nat} (perm : xs.Perm ys) : product xs = product ys := by
+  induction perm with
+  | nil => rfl
+  | cons x _ ih => rw [product,product,ih]
+  | swap x y xs => simp only [product]; rw [← Nat.mul_assoc,Nat.mul_comm y x,Nat.mul_assoc]
+  | trans _ _ a b => exact a.trans b
+
+theorem product_unique {xs ys : List Nat} (px : AllPrime xs) (py : AllPrime ys)
+    (eq : product xs = product ys) : xs.Perm ys := by
+  induction xs generalizing ys with
+  | nil =>
+    cases ys with
+    | nil => exact .nil
+    | cons q qs =>
+      have dv := member_dvd (show q ∈ q :: qs from List.mem_cons_self)
+      rw [← eq] at dv
+      exact False.elim (prime_not_one (py q List.mem_cons_self) dv)
+  | cons p ps ih =>
+    have hp := px p List.mem_cons_self
+    have dv := member_dvd (show p ∈ p :: ps from List.mem_cons_self)
+    rw [eq] at dv
+    have mem := (prime_mem_iff hp py).mpr dv
+    have perm := List.perm_cons_erase mem
+    have lo := ((prime_iff p).mp hp).1
+    rw [product_perm perm,product,product] at eq
+    have tail := Nat.eq_of_mul_eq_mul_left (by omega : 0 < p) eq
+    have pr : AllPrime (ys.erase p) :=
+      fun q hq => py q (perm.mem_iff.mpr (List.mem_cons_of_mem _ hq))
+    have step := ih (fun q hq => px q (List.mem_cons_of_mem _ hq)) pr tail
+    exact (step.cons p).trans perm.symm
+
+theorem ordered_perm {xs ys : List Nat} (perm : xs.Perm ys)
+    (sx : xs.Pairwise (· ≤ ·)) (sy : ys.Pairwise (· ≤ ·)) : xs = ys := by
+  induction xs generalizing ys with
+  | nil => exact (List.eq_nil_of_length_eq_zero perm.length_eq.symm).symm
+  | cons x xs ih =>
+    cases ys with
+    | nil => have := perm.length_eq; simp at this
+    | cons y ys =>
+      obtain ⟨lx,tx⟩ := List.pairwise_cons.mp sx
+      obtain ⟨ly,ty⟩ := List.pairwise_cons.mp sy
+      have xy : x ≤ y := by
+        rcases List.mem_cons.mp (perm.mem_iff.mpr (List.mem_cons_self (a := y))) with eq | mem
+        · omega
+        · exact lx y mem
+      have yx : y ≤ x := by
+        rcases List.mem_cons.mp (perm.mem_iff.mp (List.mem_cons_self (a := x))) with eq | mem
+        · omega
+        · exact ly x mem
+      have eq := Nat.le_antisymm xy yx
+      subst y
+      exact congrArg (List.cons x) (ih (List.Perm.cons_inv perm) tx ty)
+
+theorem factors_unique {n : Nat} (pos : 0 < n) {xs : List Nat}
+    (pr : AllPrime xs) (sorted : xs.Pairwise (· ≤ ·)) (rebuild : product xs = n) :
+    xs = factors n := by
+  obtain ⟨prod,primes,order⟩ := factorization n pos
+  exact ordered_perm (product_unique pr primes (rebuild.trans prod.symm)) sorted order
+
+theorem product_append (xs ys : List Nat) :
+    product (xs ++ ys) = product xs * product ys := by
+  induction xs with
+  | nil => simp [product]
+  | cons x xs ih => rw [List.cons_append,product,ih,product,Nat.mul_assoc]
+
+theorem factors_mul {a b : Nat} (ha : 0 < a) (hb : 0 < b) :
+    (factors (a*b)).Perm (factors a ++ factors b) := by
+  obtain ⟨pa,qa,_⟩ := factorization a ha
+  obtain ⟨pb,qb,_⟩ := factorization b hb
+  obtain ⟨p,q,_⟩ := factorization (a*b) (Nat.mul_pos ha hb)
+  apply product_unique q
+  · intro r hr
+    exact (List.mem_append.mp hr).elim (qa r) (qb r)
+  · rw [product_append,pa,pb,p]
+
+def multiplicity (p n : Nat) : Nat := (factors n).count p
+
+theorem multiplicity_mul (p : Nat) {a b : Nat} (ha : 0 < a) (hb : 0 < b) :
+    multiplicity p (a*b) = multiplicity p a + multiplicity p b := by
+  unfold multiplicity
+  rw [(factors_mul ha hb).count_eq p,List.count_append]
+
+theorem multiplicity_pow (p : Nat) {n : Nat} (pos : 0 < n) (k : Nat) :
+    multiplicity p (n^k) = k * multiplicity p n := by
+  induction k with
+  | zero =>
+    have one : factors 1 = [] := by rw [factors]; simp
+    simp [multiplicity,one]
+  | succ k ih =>
+    rw [Nat.pow_succ,multiplicity_mul p (Nat.pow_pos pos) pos,ih,Nat.succ_mul]
+
+theorem multiplicity_dvd (p : Nat) {a b : Nat} (pos : 0 < b) (dv : a ∣ b) :
+    multiplicity p a ≤ multiplicity p b := by
+  obtain ⟨k,rfl⟩ := dv
+  have ha := Nat.pos_of_mul_pos_right pos
+  have hk := Nat.pos_of_mul_pos_left pos
+  rw [multiplicity_mul p ha hk]
+  omega
+
+theorem singleton_prime {p : Nat} (hp : prime p = true) : factors p = [p] := by
+  have lo := ((prime_iff p).mp hp).1
+  apply Eq.symm
+  apply factors_unique (by omega)
+  · intro q hq
+    simp at hq
+    exact hq.symm ▸ hp
+  · simp
+  · simp [product]
+
+theorem prime_power_count {p : Nat} (hp : prime p = true) (k : Nat) :
+    multiplicity p (p^k) = k := by
+  have lo := ((prime_iff p).mp hp).1
+  rw [multiplicity_pow p (by omega)]
+  simp [multiplicity,singleton_prime hp]
+
+theorem power_dvd_product (p : Nat) (xs : List Nat) :
+    p ^ (xs.count p) ∣ product xs := by
+  induction xs with
+  | nil => simp [product]
+  | cons x xs ih =>
+    by_cases h : x = p
+    · subst x
+      rw [List.count_cons_self,Nat.pow_succ,product,Nat.mul_comm]
+      exact Nat.mul_dvd_mul (Nat.dvd_refl p) ih
+    · rw [List.count_cons_of_ne h,product]
+      exact Nat.dvd_trans ih (Nat.dvd_mul_left _ _)
+
+theorem power_dvd_iff {p n : Nat} (hp : prime p = true) (pos : 0 < n) (k : Nat) :
+    p^k ∣ n ↔ k ≤ multiplicity p n := by
+  constructor
+  · intro dv
+    rw [← prime_power_count hp k]
+    exact multiplicity_dvd p pos dv
+  · intro le
+    have div := power_dvd_product p (factors n)
+    rw [(factorization n pos).1] at div
+    exact Nat.dvd_trans (Nat.pow_dvd_pow p le) div
+
+theorem multiplicity_ext {a b : Nat} (ha : 0 < a) (hb : 0 < b)
+    (same : ∀ p, prime p = true → multiplicity p a = multiplicity p b) : a = b := by
+  obtain ⟨pa,qa,_⟩ := factorization a ha
+  obtain ⟨pb,qb,_⟩ := factorization b hb
+  have perm : (factors a).Perm (factors b) := by
+    apply List.perm_iff_count.mpr
+    intro p
+    by_cases hp : prime p = true
+    · exact same p hp
+    · rw [List.count_eq_zero.mpr (fun h => hp (qa p h)),
+          List.count_eq_zero.mpr (fun h => hp (qb p h))]
+  exact pa.symm.trans ((product_perm perm).trans pb)
+
+theorem no_rational_square_root {p : Nat} (hp : prime p = true)
+    (a b : Nat) (hb : 0 < b) : a^2 ≠ p * b^2 := by
+  intro eq
+  have lo := ((prime_iff p).mp hp).1
+  have pp : 0 < p := by omega
+  have ha : 0 < a := by
+    have pos := Nat.mul_pos pp (Nat.pow_pos hb (n := 2))
+    rw [← eq] at pos
+    by_cases h : a = 0
+    · simp [h] at pos
+    · omega
+  have counts := congrArg (multiplicity p) eq
+  rw [multiplicity_pow p ha,multiplicity_mul p pp (Nat.pow_pos hb),
+      multiplicity_pow p hb] at counts
+  have one : multiplicity p p = 1 := by simp [multiplicity,singleton_prime hp]
+  omega
+
 end Primes
