@@ -1,3 +1,4 @@
+import Atlas.Areas
 import Atlas.Approximation
 import Atlas.Discovery
 import Atlas.Extremal
