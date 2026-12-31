@@ -24,7 +24,7 @@ The middle column records checked results. The last column lists work remaining 
 | Search | A returned witness maximizes the score among feasible candidates | Can a streaming search preserve the same tie rule? |
 | Geometry | The four corners are uniquely optimal up to order | Can the integrality restriction be removed? |
 | Conservation | Rectangular divergence and accumulated flux determine mass change | How do source terms change the budget? |
-| Primes | Exact forward probe count and sharp worst case at every bit length above one | How many probes test prime indices? |
+| Primes | Weighted probe counts separate root tests from composite candidates | Can the algorithm skip composite indices entirely? |
 | Operators | Word identities descend on the image and reflect along injections | Can we handle linear combinations of words? |
 | Approximation | Precision bq detects exact equality for positive denominators b and q | What is the cutoff for unequal fractions? |
 | Graphs | Mantel equality and sharp edit bound of three times the deficit | Which other triangle-free graphs attain this ratio? |
@@ -101,9 +101,13 @@ The stronger theorem forward_linear gives at most L - 1 probes starting at two. 
 
 For an input above one, let r be the final base, s the number of successful extractions and P the largest extracted prime (zero for an empty list). The exact count is s + max(floor(log2 r) + 1, P) - 2. For 4096 this gives four probes, while 4098 needs eleven. The theorem sharp_forward_bound supplies an input attaining L - 1 for every positive L. Use 2 for L = 1 and 2^L + 2 otherwise.
 
+### Which probes test roots?
+
+For inputs above one, let T be terminalIndex and s be the length of the extraction chain. The theorem weight_identity counts each failed index from 2 through T-1 once and adds a contribution per successful extraction. Choosing weight one on primes and zero elsewhere gives root_test_count: exactly s plus the number of primes strictly below T. The remaining probes only check primality. For 4098, five of eleven candidates require root tests. For 4096 all four do. These counts describe the search logic, not the cost of arithmetic inside a root test.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 2,951 nonblank lines and 293 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 3,074 nonblank lines and 301 theorem declarations including private lemmas.
 
 ```sh
 lake build

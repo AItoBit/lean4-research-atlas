@@ -1873,5 +1873,141 @@ theorem sharp_forward_bound (L : Nat) (pos : 0 < L) :
       rw [bits] at run
       exact ⟨_,large,bits,run⟩
 
+def prefixWeight (w : Nat → Nat) : Nat → Nat
+  | 0 => 0
+  | d+1 => prefixWeight w d + w d
+
+def hitsWeight (w : Nat → Nat) : List Nat → Nat
+  | [] => 0
+  | p :: ps => w p + hitsWeight w ps
+
+def probeWeight (w : Nat → Nat) (n d : Nat) : Nat :=
+  if _room : 1 < n ∧ d ≤ n.log2 then
+    w d + if _pass : probe n d then probeWeight w (shortRoot n d) d
+          else probeWeight w n (d+1)
+  else 0
+termination_by (n,n.log2+1-d)
+decreasing_by
+  · exact Prod.Lex.left _ _ (probe_hit _room.1 _pass).2.2.2
+  · exact Prod.Lex.right _ (by omega)
+
+theorem weight_identity {d r count : Nat} {ps : List Nat} (hn : 1 < n)
+    (run : ForwardRun n d r ps count) (w : Nat → Nat) :
+    probeWeight w n d + prefixWeight w d =
+      hitsWeight w ps + prefixWeight w (max d (terminalIndex r ps)) := by
+  induction run with
+  | stop done =>
+    rw [probeWeight,dif_neg (by omega),hitsWeight]
+    unfold terminalIndex
+    rw [Discovery.best,Nat.max_eq_left (by omega)]
+  | @advance x j r ps count room miss tail ih =>
+    have lower := terminal_lower tail
+    have le : j+1 ≤ terminalIndex r ps := by omega
+    have rest := ih hn
+    rw [Nat.max_eq_right le,prefixWeight] at rest
+    rw [probeWeight,dif_pos ⟨hn,room⟩,dif_neg (by simp [miss]),
+        Nat.max_eq_right (by omega : j ≤ terminalIndex r ps)]
+    omega
+  | @extract x j r ps count room pass tail ih =>
+    have rest := ih (probe_hit hn pass).2.2.1
+    have eq : max j (terminalIndex r (j :: ps)) = max j (terminalIndex r ps) := by
+      unfold terminalIndex
+      rw [Discovery.best]
+      omega
+    rw [probeWeight,dif_pos ⟨hn,room⟩,dif_pos pass,hitsWeight,eq]
+    omega
+
+def primeWeight (p : Nat) := (prime p).toNat
+
+def primeBelow (b : Nat) := ((List.range b).filter prime).length
+
+theorem prefix_primes (b : Nat) : prefixWeight primeWeight b = primeBelow b := by
+  induction b with
+  | zero => rfl
+  | succ k ih =>
+    rw [prefixWeight,ih]
+    unfold primeBelow primeWeight
+    rw [List.range_succ,List.filter_append,List.length_append]
+    cases h : prime k <;> simp [h]
+
+theorem hits_prime {ps : List Nat} (pr : AllPrime ps) :
+    hitsWeight primeWeight ps = ps.length := by
+  induction ps with
+  | nil => rfl
+  | cons p ps ih =>
+    have hp := pr p List.mem_cons_self
+    have rest := ih (fun q hq => pr q (List.mem_cons_of_mem _ hq))
+    rw [hitsWeight,rest,List.length_cons,primeWeight,hp]
+    exact Nat.add_comm 1 ps.length
+
+theorem weight_one {d r count : Nat} {ps : List Nat} (hn : 1 < n)
+    (run : ForwardRun n d r ps count) :
+    probeWeight (fun _ => 1) n d = count := by
+  induction run with
+  | stop done => rw [probeWeight,dif_neg (by omega)]
+  | advance room miss _ ih =>
+    rw [probeWeight,dif_pos ⟨hn,room⟩,dif_neg (by simp [miss]),ih hn,Nat.add_comm]
+  | extract room pass _ ih =>
+    rw [probeWeight,dif_pos ⟨hn,room⟩,dif_pos pass,ih (probe_hit hn pass).2.2.1,Nat.add_comm]
+
+theorem root_test_count (hn : 1 < n) :
+    let r := (forward n 2).1
+    let ps := (forward n 2).2
+    probeWeight primeWeight n 2 = ps.length + primeBelow (terminalIndex r ps) := by
+  obtain ⟨count,run⟩ := forward_run n 2 hn
+  have spec := extraction_spec (forward_valid n 2 hn (excluded_start n)).1
+  have large := spec.2.1
+  have bits := (Nat.le_log2 (by omega : (forward n 2).1 ≠ 0)).mpr
+    (by simpa using large : 2^1 ≤ (forward n 2).1)
+  have lower : 2 ≤ terminalIndex (forward n 2).1 (forward n 2).2 := by
+    unfold terminalIndex
+    omega
+  have eq := weight_identity hn run primeWeight
+  rw [hits_prime spec.2.2.2.1,Nat.max_eq_right lower,prefix_primes,prefix_primes,
+      show primeBelow 2 = 0 by decide,Nat.add_zero] at eq
+  exact eq
+
+theorem tests_le_probes {d r count : Nat} {ps : List Nat} (hn : 1 < n)
+    (run : ForwardRun n d r ps count) : probeWeight primeWeight n d ≤ count := by
+  induction run with
+  | stop done => rw [probeWeight,dif_neg (by omega)]; omega
+  | @advance x j r ps count room miss tail ih =>
+    rw [probeWeight,dif_pos ⟨hn,room⟩,dif_neg (by simp [miss]),primeWeight]
+    have bound := ih hn
+    cases prime j
+    · change 0 + _ ≤ _
+      omega
+    · change 1 + _ ≤ _
+      omega
+  | extract room pass _ ih =>
+    have hit := probe_hit hn pass
+    rw [probeWeight,dif_pos ⟨hn,room⟩,dif_pos pass,primeWeight,hit.1]
+    have bound := ih hit.2.2.1
+    change 1 + _ ≤ _
+    omega
+
+theorem composite_count (hn : 1 < n) :
+    let t := terminalIndex (forward n 2).1 (forward n 2).2
+    probeWeight (fun _ => 1) n 2 - probeWeight primeWeight n 2 =
+      t - 2 - primeBelow t := by
+  obtain ⟨count,run⟩ := forward_run n 2 hn
+  have roots := root_test_count hn
+  dsimp only at roots ⊢
+  rw [weight_one hn run,exact_probe_count run,roots]
+  omega
+
+theorem primitive_tests (hn : 1 < n) (primitive : maximalOrder n = 1) :
+    probeWeight primeWeight n 2 = primeBelow (n.log2+1) := by
+  have h := weight_identity hn (primitive_probes hn primitive) primeWeight
+  have lo : 1 ≤ n.log2 :=
+    (Nat.le_log2 (by omega : n ≠ 0)).mpr (by simpa using hn)
+  have last : max 2 (terminalIndex n []) = n.log2+1 := by
+    unfold terminalIndex
+    rw [Discovery.best]
+    omega
+  rw [last,hitsWeight,prefix_primes,prefix_primes,show primeBelow 2 = 0 by decide,
+      Nat.add_zero,Nat.zero_add] at h
+  exact h
+
 end PerfectPowers
 end Primes
