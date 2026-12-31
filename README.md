@@ -386,9 +386,17 @@ Packing.QueryEquiv allows reordering the tiles, independently permuting options 
 
 Equal solution counts alone cannot certify equivalence. Packing.same_count_different_query compares two singleton tiles separated by 2 units with two separated by 3. Both allow exactly one placement. Only the first realizes squared distance 4, and Packing.query_distance proves that every permitted operation preserves the set of squared distances.
 
+### What pair distances miss
+
+Packing.spectrum_perm preserves the multiset of ordered pairs of squared Euclidean and Manhattan distances, including self-pairs. The vectors (5,0) and (3,4) both give 25 for squared distance, but their Manhattan distances are 5 and 7. Packing.euclidean_collision uses this difference to separate two queries.
+
+Even both measurements together lose domain membership. Consider abstract candidate lists on the horizontal axis with minimum separation 2. Choosing one point from each of {0,1} and {4,5} gives four solutions. Regrouping as {0,4} and {1,5} leaves only (0,5) and (4,1). Packing.spectrum_incomplete proves that equal distance records and list lengths do not imply equivalence. These general domains need not arise from the fixed square tiling.
+
+Packing.spectral_exact verifies a rejection filter followed by the full key comparison. With m candidate occurrences the filter constructs m² records. It is optional and has no demonstrated speed advantage.
+
 ### Reproduce the baseline
 
-The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,149 nonblank lines and 752 theorem declarations including private lemmas.
+The eight main modules, [31 subject entries](Atlas/Areas.lean) and Atlas.lean contain 7,266 nonblank lines and 770 theorem declarations including private lemmas.
 
 ```sh
 lake build

@@ -2002,4 +2002,147 @@ theorem same_count_different_query :
     simp [occurs,forcedPair] at hp hq
     rcases hp with rfl | rfl <;> rcases hq with rfl | rfl <;> revert e <;> decide
 
+def taxi (p q : Point) : Nat := (p.1-q.1).natAbs + (p.2-q.2).natAbs
+
+def pairData (p q : Point) : Int × Nat := (sqDist p q,taxi p q)
+
+def crossData (xs ys : List Point) :=
+  xs.flatMap fun p => ys.map (pairData p)
+
+def spectrum (ds : Domains) := crossData ds.flatten ds.flatten
+
+theorem cross_right (xs : List Point) {ys zs : List Point} (h : ys.Perm zs) :
+    (crossData xs ys).Perm (crossData xs zs) := by
+  induction xs with
+  | nil => exact .nil
+  | cons p xs ih =>
+    unfold crossData at *
+    rw [List.flatMap_cons,List.flatMap_cons]
+    exact (h.map _).append ih
+
+theorem cross_perm {xs ys : List Point} (h : xs.Perm ys) :
+    (crossData xs xs).Perm (crossData ys ys) :=
+  (cross_right xs h).trans (h.flatMap_right _)
+
+theorem rows_flat_perm {ds es : Domains} (h : RowPerm ds es) :
+    ds.flatten.Perm es.flatten := by
+  induction h with
+  | nil => exact .nil
+  | cons p _ ih =>
+    rw [List.flatten_cons,List.flatten_cons]
+    exact p.append ih
+
+theorem transform_flat (f : Point → Point) (ds : Domains) :
+    (transformDomains f ds).flatten = ds.flatten.map f := by
+  induction ds with
+  | nil => rfl
+  | cons xs ds ih =>
+    unfold transformDomains at *
+    simp only [List.map_cons,List.flatten_cons,List.map_append,ih]
+
+theorem spectrum_transform (f : Point → Point)
+    (h : ∀ p q, pairData (f p) (f q) = pairData p q) (ds : Domains) :
+    spectrum (transformDomains f ds) = spectrum ds := by
+  unfold spectrum crossData
+  rw [transform_flat,List.flatMap_map]
+  simp only [List.map_map,Function.comp_def,h]
+
+theorem data_shift (d p q : Point) :
+    pairData (translate d p) (translate d q) = pairData p q := by
+  unfold pairData
+  rw [translate_dist]
+  simp only [taxi,translate]
+  rw [show p.1+d.1-(q.1+d.1) = p.1-q.1 by omega,
+      show p.2+d.2-(q.2+d.2) = p.2-q.2 by omega]
+
+theorem data_swap (p q : Point) : pairData p.swap q.swap = pairData p q := by
+  unfold pairData
+  rw [swap_distance]
+  exact congrArg (Prod.mk _) (Nat.add_comm _ _)
+
+theorem data_flip (p q : Point) : pairData (flipX p) (flipX q) = pairData p q := by
+  unfold pairData
+  rw [show sqDist (flipX p) (flipX q) = sqDist p q from reflect_distance _ _]
+  simp only [taxi,flipX]
+  rw [show -p.1 - -q.1 = -(p.1-q.1) by omega,Int.natAbs_neg]
+
+theorem data_flip_y (p q : Point) : pairData (flipY p) (flipY q) = pairData p q :=
+  (data_swap (flipX p.swap) (flipX q.swap)).trans
+    ((data_flip _ _).trans (data_swap p q))
+
+theorem spectrum_perm {ds es : Domains} (h : QueryEquiv ds es) :
+    (spectrum ds).Perm (spectrum es) := by
+  induction h with
+  | tiles p => exact cross_perm p.flatten
+  | rows p => exact cross_perm (rows_flat_perm p)
+  | shift d ds => exact List.Perm.of_eq (spectrum_transform _ (data_shift d) ds).symm
+  | mirrorX ds => exact List.Perm.of_eq (spectrum_transform _ data_flip ds).symm
+  | mirrorY ds => exact List.Perm.of_eq (spectrum_transform _ data_flip_y ds).symm
+  | swap ds => exact List.Perm.of_eq (spectrum_transform _ data_swap ds).symm
+  | symm _ ih => exact ih.symm
+  | trans _ _ left right => exact left.trans right
+
+def spectrumKey (ds : Domains) := orderedList (spectrum ds)
+
+theorem spectrum_invariant {ds es : Domains} (h : QueryEquiv ds es) :
+    spectrumKey ds = spectrumKey es := ordered_eq (spectrum_perm h)
+
+def spectralCheck (ds es : Domains) :=
+  ds.length == es.length && spectrumKey ds == spectrumKey es && sameQuery ds es
+
+theorem spectral_exact (ds es : Domains) :
+    spectralCheck ds es = true ↔ QueryEquiv ds es := by
+  simp only [spectralCheck,Bool.and_eq_true,beq_iff_eq,sameQuery_spec]
+  exact ⟨And.right,fun h => ⟨⟨query_length h,spectrum_invariant h⟩,h⟩⟩
+
+theorem spectrum_size (ds : Domains) :
+    (spectrum ds).length = ds.flatten.length * ds.flatten.length := by
+  suffices ∀ xs ys : List Point, (crossData xs ys).length = xs.length * ys.length from
+    this _ _
+  intro xs ys
+  induction xs with
+  | nil => simp [crossData]
+  | cons p xs ih =>
+    unfold crossData at *
+    rw [List.flatMap_cons,List.length_append,List.length_map,ih,List.length_cons,Nat.succ_mul,
+      Nat.add_comm]
+
+def obliquePair : Domains := [[(0,0)],[(3,4)]]
+
+theorem euclidean_collision :
+    (spectrum (forcedPair 5)).map Prod.fst = (spectrum obliquePair).map Prod.fst ∧
+    ¬ QueryEquiv (forcedPair 5) obliquePair := by
+  constructor
+  · rfl
+  · intro h
+    have mem : ((25:Int),(5:Nat)) ∈ spectrum (forcedPair 5) := by decide
+    have bad : ((25:Int),(5:Nat)) ∉ spectrum obliquePair := by decide
+    exact bad ((spectrum_perm h).mem_iff.mp mem)
+
+def groupedPairs : Domains := [[(0,0),(1,0)],[(4,0),(5,0)]]
+def splitPairs : Domains := [[(0,0),(4,0)],[(1,0),(5,0)]]
+
+theorem regroup_spectrum : spectrumKey groupedPairs = spectrumKey splitPairs := by
+  apply ordered_eq
+  apply cross_perm
+  exact List.Perm.cons (0,0) (List.Perm.swap (4,0) (1,0) [(5,0)])
+
+theorem grouped_count : domainCount groupedPairs = 4 := by
+  rw [groupedPairs,two_domains]
+  simp [totalWeight,pairWeight,restrictAfter,domainCount,sqDist]
+
+theorem split_count : domainCount splitPairs = 2 := by
+  rw [splitPairs,two_domains]
+  simp [totalWeight,pairWeight,restrictAfter,domainCount,sqDist]
+
+theorem spectrum_incomplete :
+    spectrumKey groupedPairs = spectrumKey splitPairs ∧
+    groupedPairs.map List.length = splitPairs.map List.length ∧
+    ¬ QueryEquiv groupedPairs splitPairs := by
+  refine ⟨regroup_spectrum,rfl,?_⟩
+  intro h
+  have eq := equivalent_counts h
+  rw [grouped_count,split_count] at eq
+  contradiction
+
 end Packing
